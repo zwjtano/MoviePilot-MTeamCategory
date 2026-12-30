@@ -1,0 +1,16 @@
+{
+  "MTeamCategory": {
+    "name": "馒头分类助手",
+    "description": "按原始分类 ID 核对分区、免费时长和筛选原因，只展示匿名统计。",
+    "labels": "站点,分类,统计",
+    "version": "1.0.0",
+    "icon": "mteamcategory.png",
+    "author": "zwjtano",
+    "level": 2,
+    "release": true,
+    "system_version": ">=3.3.10",
+    "history": {
+      "v1.0.0": "首版支持原始分类盘点、分区预览、促销时长、体积和做种人数过滤，附离线模拟数据。"
+    }
+  }
+}
