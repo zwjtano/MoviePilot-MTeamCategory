@@ -229,7 +229,7 @@ class MTeamFlow(_PluginBase):
     plugin_name = "馒头刷流工作台"
     plugin_desc = "馒头 429 分区多任务工作台，支持调度、下载器、清理与诊断。"
     plugin_icon = "mteamflow.png"
-    plugin_version = "1.0.0"
+    plugin_version = "1.0.1"
     plugin_author = "zwjtano, jxxghp, InfinityPacer, Seed680"
     author_url = "https://github.com/zwjtano"
     plugin_config_prefix = "mteamflow_"
@@ -711,6 +711,9 @@ class MTeamFlow(_PluginBase):
             return schemas.Response(success=False, message="刷流任务不存在")
         if self._is_task_busy(task_id):
             return schemas.Response(success=False, message="任务正在执行，请稍后再清除")
+        records = self._get_task_data(task_id, "torrents") or {}
+        if any(row.get("deleted") is not True for row in records.values()):
+            return schemas.Response(success=False, message="任务仍有活跃种子，已保留托管记录和统计。请先处理活跃种子。")
         for data_name in self.TASK_DATA_NAMES:
             self._save_task_data(task_id, data_name, {} if data_name != "runs" else [])
         return schemas.Response(success=True, data=self._build_task_detail(task_id))
@@ -1216,7 +1219,7 @@ class MTeamFlow(_PluginBase):
             "state": display_state,
             "operation": runtime.get("operation"),
             "last_error": runtime.get("last_error"),
-            "next_run_at": self._next_run_at(task, history),
+            "next_run_at": self._next_run_at(task, history) if self.get_state() and task.enabled else None,
             "last_run": history[0] if history else None,
             "statistic": statistic,
             "seeding_size": self.__calculate_seeding_torrents_size(torrents),

@@ -518,7 +518,7 @@ defineExpose({ loadStatus, refreshAll, loading, saving })
                 </div>
                 <p>
                   {{ selectedTask.site_name }} · 最近 {{ selectedTask.last_run ? formatDateTime(selectedTask.last_run.started_at) : '尚未运行' }}
-                  · 下次 {{ selectedTask.next_run_at ? formatDateTime(selectedTask.next_run_at) : '暂无计划' }}
+                  · {{ selectedTask.next_run_at ? '预计下次 ' + formatDateTime(selectedTask.next_run_at) : '暂无计划' }}
                 </p>
               </div>
             </div>
@@ -820,7 +820,7 @@ defineExpose({ loadStatus, refreshAll, loading, saving })
                   <div class="mteamflow-config-actions">
                     <div>
                       <strong>清除统计与记录</strong>
-                      <span>下载器中的任务标签种子会在下次检查时重新纳入</span>
+                      <span>有活跃种子时不能清除。清除后不会仅凭标签重新接管种子。</span>
                       <VBtn color="warning" variant="tonal" prepend-icon="mdi-eraser" @click="clearDialog = true">清除数据</VBtn>
                     </div>
                     <VDivider />
@@ -861,7 +861,7 @@ defineExpose({ loadStatus, refreshAll, loading, saving })
 
     <VDialog v-model="clearDialog" max-width="28rem">
       <VCard title="清除任务数据">
-        <VCardText>将清除当前任务的统计、运行诊断、托管和归档记录，下载器内的种子与文件不会删除。</VCardText>
+        <VCardText>将清除当前任务的统计、运行诊断、托管和归档记录，下载器内的种子与文件不会删除。清除后无法凭标签恢复托管记录。</VCardText>
         <VCardActions>
           <VSpacer />
           <VBtn variant="text" @click="clearDialog = false">取消</VBtn>

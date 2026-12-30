@@ -1923,7 +1923,7 @@ return (_ctx, _cache) => {
                               _: 1
                             }, 8, ["color", "prepend-icon"])
                           ]),
-                          _createElementVNode("p", null, _toDisplayString(selectedTask.value.site_name) + " · 最近 " + _toDisplayString(selectedTask.value.last_run ? _unref(formatDateTime)(selectedTask.value.last_run.started_at) : '尚未运行') + " · 下次 " + _toDisplayString(selectedTask.value.next_run_at ? _unref(formatDateTime)(selectedTask.value.next_run_at) : '暂无计划'), 1)
+                          _createElementVNode("p", null, _toDisplayString(selectedTask.value.site_name) + " · 最近 " + _toDisplayString(selectedTask.value.last_run ? _unref(formatDateTime)(selectedTask.value.last_run.started_at) : '尚未运行') + " · " + _toDisplayString(selectedTask.value.next_run_at ? '预计下次 ' + _unref(formatDateTime)(selectedTask.value.next_run_at) : '暂无计划'), 1)
                         ])
                       ]),
                       _createElementVNode("div", _hoisted_16, [
@@ -2543,7 +2543,7 @@ return (_ctx, _cache) => {
                                   _createElementVNode("div", _hoisted_49, [
                                     _createElementVNode("div", null, [
                                       _cache[77] || (_cache[77] = _createElementVNode("strong", null, "清除统计与记录", -1)),
-                                      _cache[78] || (_cache[78] = _createElementVNode("span", null, "下载器中的任务标签种子会在下次检查时重新纳入", -1)),
+                                      _cache[78] || (_cache[78] = _createElementVNode("span", null, "有活跃种子时不能清除。清除后不会仅凭标签重新接管种子。", -1)),
                                       _createVNode(_component_VBtn, {
                                         color: "warning",
                                         variant: "tonal",
@@ -2653,7 +2653,7 @@ return (_ctx, _cache) => {
           default: _withCtx(() => [
             _createVNode(_component_VCardText, null, {
               default: _withCtx(() => [...(_cache[85] || (_cache[85] = [
-                _createTextVNode("将清除当前任务的统计、运行诊断、托管和归档记录，下载器内的种子与文件不会删除。", -1)
+                _createTextVNode("将清除当前任务的统计、运行诊断、托管和归档记录，下载器内的种子与文件不会删除。清除后无法凭标签恢复托管记录。", -1)
               ]))]),
               _: 1
             }),
@@ -2694,6 +2694,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const MTeamFlowWorkbench = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-ff3aa912"]]);
+const MTeamFlowWorkbench = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-f0251b8b"]]);
 
 export { MTeamFlowWorkbench as M };

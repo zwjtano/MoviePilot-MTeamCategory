@@ -305,3 +305,39 @@ def test_exchange_and_torrent_validation(runtime, mode):
         assert not rt.app._MTeamFlow__download(item)
         assert request.post_res.call_count == 1
     assert "fixture-only" not in str(rt.db) and prefix not in str(rt.db)
+
+
+@pytest.mark.parametrize("plugin_on,task_on", [(True, True), (True, False), (False, True), (False, False)])
+def test_summary_matches_scheduler(runtime, plugin_on, task_on):
+    rt = runtime
+    rt.app._enabled = plugin_on
+    rt.task.enabled = task_on
+    row = rt.app.get_status().data["tasks"][0]
+    assert bool(row["next_run_at"]) == bool(rt.app.get_service()) == (plugin_on and task_on)
+    if not (plugin_on and task_on):
+        assert not rt.app.run_task(rt.task.id).success
+        assert not rt.app.check_task(rt.task.id).success
+        rt.scope.fetch.assert_not_called()
+
+
+def test_no_clear_while_managing(runtime):
+    rt = runtime
+    rt.app._run_brush(rt.task, rt.app._new_run_report("brush"))
+    before = copy.deepcopy(rt.db)
+    assert not rt.app.clear_task_data(rt.task.id).success
+    assert rt.db == before
+    assert BTIH in rt.app._get_task_data(rt.task.id, "torrents")
+    rt.dl.delete_torrents.assert_not_called()
+
+
+@pytest.mark.parametrize("tag", ["刷流", "MTF429", "own", "multi"])
+def test_no_takeover_by_label_alone(runtime, tag):
+    rt = runtime
+    rt.task.allow_cleanup = True
+    rt.task.seed_time = 1
+    labels = {"own": rt.task.brush_tag, "multi": rt.task.brush_tag + ",刷流"}.get(tag, tag)
+    rt.dl.get_torrents.return_value = ([dict(hash=BTIH, tags=labels, total_size=3,
+                                             progress=1.0, completion_on=1)], False)
+    rt.app._run_check(rt.task, rt.app._new_run_report("check"))
+    rt.dl.delete_torrents.assert_not_called()
+    assert not rt.app._get_task_data(rt.task.id, "torrents")

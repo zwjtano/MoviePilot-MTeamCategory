@@ -18,13 +18,14 @@
     "name": "馒头刷流工作台",
     "description": "馒头 429 分区多任务工作台，支持调度、下载器、清理与诊断。",
     "labels": "站点,刷流,下载器",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "icon": "mteamflow.png",
     "author": "zwjtano, jxxghp, InfinityPacer, Seed680",
     "level": 2,
     "release": true,
     "system_version": ">=3.3.10",
     "history": {
+      "v1.0.1": "停用或暂停时不再显示预计运行时间。有活跃种子时阻止清除记录，修正标签重新接管提示。",
       "v1.0.0": "基于站点刷流 6.1.12 改编，限定 429 分区，支持多任务、过滤、统计、动态清理与独立标签保护。"
     }
   }
