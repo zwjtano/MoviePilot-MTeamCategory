@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 TZ = timezone(timedelta(hours=8))
 GIB = 1024 ** 3
+CATEGORY = "429"
 
 
 class PreviewError(ValueError):
@@ -36,8 +37,6 @@ def parsedate(value):
 
 @dataclass(frozen=True)
 class Rule:
-    mode: str
-    ids: tuple[str, ...]
     free_only: bool
     hours: float
     low: float
@@ -46,13 +45,6 @@ class Rule:
 
     @classmethod
     def parse(cls, cfg):
-        mode = cfg.get("mode", "normal")
-        if mode not in ("normal", "adult"):
-            raise PreviewError("请重新选择浏览分区。")
-        ids = tuple(dict.fromkeys(filter(None, re.split(
-            r"[,，\s]+", str(cfg.get("categories") or "").strip()))))
-        if len(ids) > 20 or not all(ident(x) for x in ids):
-            raise PreviewError("分类只能填写 1 至 20 个正整数 ID，也可以留空盘点。")
         try:
             h, low, high = (float(cfg.get(k, d)) for k, d in
                             (("hours", 0), ("low", 0), ("high", 0)))
@@ -62,7 +54,7 @@ class Rule:
         if (not all(math.isfinite(x) and 0 <= x <= 1_000_000 for x in (h, low, high))
                 or seeds is None or (high and low > high)):
             raise PreviewError("请检查非负数值、做种人数和体积上下限。")
-        return cls(mode, ids, cfg.get("free_only", True) is not False, h, low, high, seeds)
+        return cls(cfg.get("free_only", True) is not False, h, low, high, seeds)
 
 
 def promotion(status, now):
@@ -98,12 +90,8 @@ class Sample:
     until: datetime | None
 
     def reason(self, rule, now):
-        if not self.category:
-            return "缺少分类"
-        if not rule.ids:
-            return "仅盘点"
-        if self.category not in rule.ids:
-            return "不在所选分类"
+        if self.category != CATEGORY:
+            return "非目标分类"
         if self.promo in ("未知", "时间异常", "已过期"):
             return "促销无效或未知"
         if rule.free_only and self.promo not in ("Free", "2×Free"):
@@ -127,6 +115,9 @@ def inspect_rows(rows, now):
     seen, samples = set(), []
     for row in rows:
         if not isinstance(row, dict):
+            continue
+        # 先按原始 ID 隔离分区，再去重，避免越界记录遮住同 ID 的合法样本。
+        if ident(row.get("category")) != CATEGORY:
             continue
         key = ident(row.get("id"))
         if key and key in seen:

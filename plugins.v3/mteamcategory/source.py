@@ -1,11 +1,10 @@
-"""只允许查询分类字典及单页元数据。密钥始终由 MoviePilot 站点管理。"""
-import re
+"""只查询目标分区的单页元数据。密钥始终由 MoviePilot 站点管理。"""
 from urllib.parse import urlsplit
 
 from app.sdk.config import settings
 from app.sdk.network import RequestUtils, SitesHelper
 
-from .rules import PreviewError, ident
+from .rules import CATEGORY, PreviewError, ident
 
 API = "https://api.m-team.cc/api/torrent/"
 
@@ -26,24 +25,7 @@ def sites():
     return result
 
 
-def catalog(data):
-    """字典只用于显示标签，不用于推测或改写分类 ID。"""
-    if isinstance(data, dict):
-        data = data.get("data", data.get("list", []))
-    if not isinstance(data, list):
-        return {}
-    names = {}
-    for entry in data:
-        if not isinstance(entry, dict):
-            continue
-        key = ident(entry.get("id"))
-        name = str(entry.get("name") or entry.get("nameChs") or "").strip()
-        if key and re.fullmatch(r"[\w \u3400-\u9fff/·.()+（）&-]{1,40}", name):
-            names[key] = name
-    return names
-
-
-def fetch(site_id, rule):
+def fetch(site_id):
     """仅在启用且管理员打开详情时调用，禁止跨域跳转和回显 HTTP 错误正文。"""
     site = sites().get(ident(site_id))
     if not site:
@@ -58,9 +40,9 @@ def fetch(site_id, rule):
                                    "User-Agent": site.get("ua") or "MoviePilot/3"},
                           timeout=8, proxies=proxy, verify=True)
 
-    def post(action, body):
+    def post(body):
         try:
-            res = client.post_res(url=API + action, json=body, allow_redirects=False)
+            res = client.post_res(url=API + "search", json=body, allow_redirects=False)
             if res is None:
                 raise PreviewError("无法连接馒头，请核对网络与代理。")
             if res.status_code == 429:
@@ -76,27 +58,21 @@ def fetch(site_id, rule):
         except Exception:
             raise PreviewError("网络异常或站点返回了无法解析的数据。") from None
 
-    page = post("search", {"mode": rule.mode, "categories": [], "visible": 1,
-                           "pageNumber": 1, "pageSize": 50, "keyword": ""})
+    page = post({"mode": "adult", "categories": [CATEGORY], "visible": 1,
+                 "pageNumber": 1, "pageSize": 50, "keyword": ""})
     if not isinstance(page, dict) or not isinstance(page.get("data"), list):
         raise PreviewError("站点列表结构已变更，本次未进行分类。")
-    try:
-        names = catalog(post("categoryList", {})) if page["data"] else {}
-        names = {k: v for k, v in names.items() if token not in v}
-    except PreviewError:
-        names = {}
-    return page["data"][:50], names
+    return page["data"][:50]
 
 
 def example():
-    """完全虚构的分类和记录，便于在没有账号时校验筛选行为。"""
+    """使用真实分类编号和虚构的统计记录，便于在没有账号时校验筛选行为。"""
     rows = []
     for idx, (cat, gb, seeds, peers, promo, hours) in enumerate([
-        (9001, 2, 14, 4, "FREE", 12), (9001, 5, 8, 3, "_2X_FREE", 8),
-        (9001, 1, 7, 0, "NORMAL", None), (9001, 4, 1, 0, "FREE", 1),
-        (9002, 9, 17, 3, "FREE", 10), (None, 1, 0, 0, "FREE", None),
+        (CATEGORY, 2, 14, 4, "FREE", 12), (CATEGORY, 5, 8, 3, "_2X_FREE", 8),
+        (CATEGORY, 1, 7, 0, "NORMAL", None), (CATEGORY, 4, 1, 0, "FREE", 1),
     ], 1):
         rows.append({"id": idx, "category": cat, "size": gb * 1024**3,
                      "status": {"discount": promo, "seeders": seeds, "leechers": peers,
                                 "demoHours": hours}})
-    return rows, {"9001": "示例甲", "9002": "示例乙"}
+    return rows

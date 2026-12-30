@@ -62,7 +62,7 @@ def text(page):
 
 
 def live(env, **kwargs):
-    env.app.init_plugin(dict(enabled=True, demo=False, site="7", **kwargs))
+    env.app.init_plugin(dict(enabled=True, live429=True, site="7", **kwargs))
 
 
 def test_metadata_and_settings_do_not_leak(env):
@@ -74,25 +74,25 @@ def test_metadata_and_settings_do_not_leak(env):
     assert (ROOT / "icons" / metadata["icon"]).is_file()
     form, defaults = env.app.get_form()
     assert env.site["apikey"] not in text(form)
-    assert not defaults["enabled"] and defaults["demo"]
+    assert not defaults["enabled"] and not defaults["live429"]
     assert not env.app.get_state() and not env.app.get_api()
     assert "未启用" in text(env.app.get_page()) and not env.calls
 
 
 def test_demo_and_lifecycle(env):
     env.app.init_plugin({"enabled": True})
-    assert "仅盘点" in text(env.app.get_page())
-    env.app.init_plugin({"enabled": True, "categories": "9001", "hours": 6})
+    assert "离线模拟" in text(env.app.get_page())
+    env.app.init_plugin({"enabled": True, "hours": 6})
     page = text(env.app.get_page())
-    assert "2 条　33%" in page and "缺少分类" in page and "剩余时间不足" in page
+    assert "2 条　50%" in page and "高清无码 #429" in page and "剩余时间不足" in page
     assert "2×Free" in page and "不免费" in page and not env.calls
     env.app.stop_service()
     assert not env.app.get_state()
 
 
 @pytest.mark.parametrize("config", [{"low": 9, "high": 3}, {"hours": "nan"},
-    {"mode": "other"}, {"categories": "1,abc"}, {"seeders": "-2"}, {"high": "inf"},
-    {"categories": " ".join(map(str, range(1, 25)))}])
+    {"low": -1}, {"hours": "oops"}, {"seeders": "-2"}, {"high": "inf"},
+    {"seeders": 2.5}])
 def test_invalid_config_skips_network(env, config):
     live(env, **config)
     assert env.app.get_page()[0]["props"]["type"] == "warning"
@@ -100,17 +100,27 @@ def test_invalid_config_skips_network(env, config):
 
 
 def test_live_query_no_download_no_titles_and_cache(env):
-    live(env, mode="adult", categories="901，902,901")
-    row = {"id": "78", "category": 901, "name": "private-title", "size": "500",
+    live(env, mode="normal", categories="401,430")
+    row = {"id": "78", "category": 429, "name": "private-title", "size": "500",
            "status": {"discount": "FREE", "seeders": 12}}
-    env.replies.extend([(200, {"code": "0", "data": {"data": [row, row]}}),
-                        (200, {"code": 0, "data": [{"id": 901, "name": "示例分类"}]})])
+    rows = [dict(row, category=430), row, row, dict(row, id=79, category=None)]
+    env.replies.append((200, {"code": "0", "data": {"data": rows}}))
     result = text(env.app.get_page())
     assert result == text(env.app.get_page())
-    assert "示例分类" in result and "本页未出现分类 902" in result and "1 条　100%" in result
+    assert "#429" in result and "#430" not in result and "1 条　100%" in result
     assert "private-title" not in result and env.site["apikey"] not in result
-    assert [op for op, _ in env.calls] == ["search", "categoryList"]
-    assert env.calls[0][1]["mode"] == "adult" and env.calls[0][1]["pageSize"] == 50
+    assert env.calls == [("search", {"mode": "adult", "categories": ["429"],
+                                     "visible": 1, "pageNumber": 1, "pageSize": 50, "keyword": ""})]
+
+
+def test_old_config_cannot_change_scope_or_start_live_query(env):
+    env.app.init_plugin({"enabled": True, "demo": False, "mode": "normal",
+                         "site": "7", "categories": "401,402"})
+    assert "离线模拟" in text(env.app.get_page())
+    form, model = env.app.get_form()
+    assert "categories" not in model and "mode" not in model
+    assert "浏览分区" not in text(form)
+    assert not env.calls
 
 
 @pytest.mark.parametrize("override", [{"domain": "m-team.cc.example.net"}, {"proxy": True},
@@ -135,12 +145,19 @@ def test_errors_are_cached_and_redacted(env, response):
     assert len(env.calls) == 1
 
 
-def test_dictionary_failure_does_not_invent_category(env):
-    live(env, categories="42")
-    env.replies.extend([(200, {"code": 0, "data": {"data": [
-        {"category": "42", "status": {"discount": "NORMAL"}}]}}), (403, {})])
+@pytest.mark.parametrize("category", [430, "426", "4290", "0429", None, [], {"id": 429}, 429.0])
+def test_rejects_wrong_categories_even_when_title_matches(env, category):
+    live(env)
+    row = {"id": 9, "category": category, "name": "高清无码 #429",
+           "status": {"discount": "FREE"}}
+    env.replies.append((200, {"code": 0, "data": {"data": [row]}}))
     page = text(env.app.get_page())
-    assert "#42" in page and "未命名" in page and "不免费" in page
+    assert "本页未返回可确认属于 429" in page and "匿名明细" not in page
+    assert len(env.calls) == 1
+
+
+def test_string_id(env):
+    assert len(env.rules.inspect_rows([{"category": "429"}], NOW)) == 1
 
 
 def test_promotions_and_times(env):
@@ -156,9 +173,9 @@ def test_promotions_and_times(env):
 
 def test_filters_and_boundaries(env):
     r = env.rules
-    cfg = r.Rule.parse(dict(categories="9", low="1", high=2, hours=2, seeders=2))
+    cfg = r.Rule.parse(dict(low="1", high=2, hours=2, seeders=2))
     def reason(size=1, seeds=2, end="2026-01-01T02:00:00Z"):
-        row = r.Sample("9", size*r.GIB, seeds, 0, "Free", r.parsedate(end))
+        row = r.Sample("429", size*r.GIB, seeds, 0, "Free", r.parsedate(end))
         return row.reason(cfg, NOW)
     assert reason() == reason(2) == "匹配"
     assert reason(3) == "体积超限"

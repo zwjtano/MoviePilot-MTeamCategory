@@ -1,5 +1,5 @@
 """馒头分类助手，使用 MoviePilot V3 原生 Vuetify 表单和只读详情页。"""
-from collections import Counter, defaultdict
+from collections import Counter
 from datetime import datetime, timedelta
 from statistics import median
 from threading import Lock
@@ -7,10 +7,10 @@ from time import monotonic
 
 from app.sdk.plugin import _PluginBase
 
-from .rules import GIB, TZ, PreviewError, Rule, inspect_rows
+from .rules import CATEGORY, GIB, TZ, PreviewError, Rule, inspect_rows
 from .source import example, fetch, sites
 
-DEFAULTS = dict(enabled=False, demo=True, site="", mode="normal", categories="",
+DEFAULTS = dict(enabled=False, live429=False, site="",
                 free_only=True, hours=0, low=0, high=0, seeders=0)
 
 
@@ -39,50 +39,25 @@ def panel(title, entries):
     ], density="compact")], title=title, variant="outlined", **{"class": "mt-3"})
 
 
-def dashboard(rule, raw, names, now, demo):
+def dashboard(rule, raw, now, demo):
     samples = inspect_rows(raw, now)
-    scope = "成人区" if rule.mode == "adult" else "普通区"
-    top = "模拟数据 · 未连接站点" if demo else f"馒头 · {scope} · 首页样本"
-    page = [alert(f"{top}　{now:%m-%d %H:%M} UTC+8　仅预览，不下载或删种。")]
+    top = "离线模拟" if demo else "首页预览"
+    page = [alert(f"馒头 · 高清无码 #{CATEGORY}　{top}　{now:%m-%d %H:%M} UTC+8")]
     if not samples:
-        return page + [alert("此页没有可分析的记录，请检查所选分区与访问权限。", "warning")]
+        return page + [alert("本页未返回可确认属于 429 的记录。请检查分区权限，不会扩大查询范围。", "warning")]
     reasons = [s.reason(rule, now) for s in samples]
     hits = reasons.count("匹配")
     doubles = sum(s.promo == "2×Free" for s in samples)
     free = sum(s.promo == "Free" for s in samples) + doubles
-    unknown = sum(not s.category for s in samples)
-    page.append(grid([tile(str(len(samples)), "本页样本"),
+    sizes = [s.size for s in samples if s.size]
+    mid = f"{median(sizes)/GIB:.2f} GiB" if sizes else "未知"
+    page.append(grid([tile(str(len(samples)), "本页 429 样本"),
                       tile(str(free), f"免费含双倍 {doubles} 条", "success"),
-                      tile(str(hits) if rule.ids else "—", "规则匹配", "info"),
-                      tile(str(unknown), "缺少分类", "warning" if unknown else "secondary")], 3))
-    if not rule.ids:
-        hint = "当前只盘点分类。可在设置中填写下方 ID 试算，多个 ID 用逗号分隔。"
-        if demo:
-            hint += " 试填 9001 和最低剩余 6 小时，可匹配 2 条模拟记录。"
-        page.append(alert(hint))
-    else:
-        page.append(alert(f"分类 {', '.join(rule.ids)}　"
-                          f"{'仅免费' if rule.free_only else '所有已识别促销'}　"
-                          f"剩余 ≥ {rule.hours:g} 小时　体积 {rule.low:g} ～ "
-                          f"{rule.high or '不限'} GiB　做种 ≥ {rule.seeders} 人"))
-    buckets = defaultdict(list)
-    for s, reason in zip(samples, reasons):
-        buckets[s.category].append((s, reason))
-    if any(k and k not in names for k in buckets):
-        page.append(alert("部分分类没有名称，按原始 ID 展示。未根据标题猜测分类。", "warning"))
-    groups = []
-    for key, group in sorted(buckets.items(), key=lambda pair: -len(pair[1])):
-        title = f"#{key}　{names.get(key, '未命名')}" if key else "缺少 ID"
-        sizes = [s.size for s, _ in group if s.size]
-        mid = f"{median(sizes)/GIB:.2f} GiB" if sizes else "未知"
-        nfree = sum(s.promo in ("Free", "2×Free") for s, _ in group)
-        matches = sum(r == "匹配" for _, r in group)
-        groups.append((f"{title}　·　{len(group)} 条",
-                       f"免费 {nfree}　匹配 {matches}　体积中位数 {mid}"))
-    page.append(panel("分类分布", groups))
-    missing = [k for k in rule.ids if k not in buckets]
-    if missing:
-        page.append(alert("本页未出现分类 " + ", ".join(missing) + "。未对全站作推断。", "warning"))
+                      tile(str(hits), "规则匹配", "info"),
+                      tile(mid, "体积中位数", "secondary")], 3))
+    page.append(alert(f"{'仅免费' if rule.free_only else '所有已识别促销'}　"
+                      f"剩余 ≥ {rule.hours:g} 小时　体积 {rule.low:g} ～ "
+                      f"{rule.high or '不限'} GiB　做种 ≥ {rule.seeders} 人"))
     page.append(panel("筛选结果 · 每条只计首个原因",
                       [(k, f"{v} 条　{v / len(samples):.0%}") for k, v in Counter(reasons).most_common()]))
     rows = []
@@ -103,9 +78,9 @@ def dashboard(rule, raw, names, now, demo):
 class MTeamCategory(_PluginBase):
     """只读审核。不开后台任务、不注册 API、不保存站点响应。"""
     plugin_name = "馒头分类助手"
-    plugin_desc = "按原始分类 ID 核对分区、免费时长和筛选原因，只展示匿名统计。"
+    plugin_desc = "仅统计馒头高清无码区（429），按促销时长、体积与做种人数预览匹配结果。"
     plugin_icon = "mteamcategory.png"
-    plugin_version = "1.0.0"
+    plugin_version = "1.1.0"
     plugin_author = "zwjtano"
     author_url = "https://github.com/zwjtano"
     plugin_config_prefix = "mteamcategory_"
@@ -144,21 +119,16 @@ class MTeamCategory(_PluginBase):
 
         return [node("VForm", [
             grid([control("Switch", "enabled", "启用助手"),
-                  control("Switch", "demo", "使用模拟数据")]),
-            alert("首次使用保留模拟数据。关闭模拟后，打开详情才会使用 MP 内已配置的馒头 API Key 读取一页数据。"
-                  "仅展示统计，五分钟内复用预览。不会连接下载器。"),
-            grid([control("Select", "site", "MP 站点", items=options),
-                  control("Select", "mode", "浏览分区", items=[
-                      {"title": "普通区", "value": "normal"},
-                      {"title": "成人区", "value": "adult"}])]),
-            control("TextField", "categories", "分类 ID（留空只盘点，多个用逗号分隔）",
-                    placeholder="先在详情中核对 ID"),
+                  control("Switch", "live429", "读取真实数据（429）")]),
+            alert("范围已固定为高清无码区（429）。默认离线模拟。打开真实数据后，"
+                  "仅在查看详情时使用所选 MP 站点的 API Key 读取一页，缓存五分钟。"),
+            control("Select", "site", "MP 站点", items=options),
             grid([control("Switch", "free_only", "仅免费（含双倍免费）"),
                   control("TextField", "hours", "最低剩余促销小时（0 不限）", type="number", min=0),
                   control("TextField", "low", "最小体积（GiB）", type="number", min=0),
                   control("TextField", "high", "最大体积（GiB，0 不限）", type="number", min=0),
                   control("TextField", "seeders", "最低做种人数（0 不限）", type="number", min=0)]),
-            alert("过滤规则仅在本插件中试算。免费仅指流量优惠。选择分区前请确认账号拥有对应访问权限。")
+            alert("过滤规则仅在本插件中试算。免费仅指流量优惠。请确认账号拥有对应访问权限。")
         ])], DEFAULTS.copy()
 
     def get_page(self):
@@ -170,15 +140,15 @@ class MTeamCategory(_PluginBase):
                 return self._cache[1]
             try:
                 rule = Rule.parse(self._cfg)
-                demo = self._cfg["demo"] is not False
-                rows, names = example() if demo else fetch(self._cfg["site"], rule)
+                demo = self._cfg["live429"] is not True
+                rows = example() if demo else fetch(self._cfg["site"])
                 now = datetime.now(TZ)
                 if demo:
                     for row in rows:
                         hours = row["status"].pop("demoHours")
                         if hours:
                             row["status"]["discountEndTime"] = (now + timedelta(hours=hours)).isoformat()
-                page = dashboard(rule, rows, names, now, demo)
+                page = dashboard(rule, rows, now, demo)
             except PreviewError as exc:
                 page = [alert(str(exc), "warning")]
             except Exception:

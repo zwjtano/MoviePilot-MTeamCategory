@@ -1,15 +1,16 @@
 {
   "MTeamCategory": {
     "name": "馒头分类助手",
-    "description": "按原始分类 ID 核对分区、免费时长和筛选原因，只展示匿名统计。",
+    "description": "仅统计馒头高清无码区（429），按促销时长、体积与做种人数预览匹配结果。",
     "labels": "站点,分类,统计",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "icon": "mteamcategory.png",
     "author": "zwjtano",
     "level": 2,
     "release": true,
     "system_version": ">=3.3.10",
     "history": {
+      "v1.1.0": "固定为高清无码区 429，查询和统计双重校验分类，移除多区设置。升级后默认使用模拟数据。",
       "v1.0.0": "首版支持原始分类盘点、分区预览、促销时长、体积和做种人数过滤，附离线模拟数据。"
     }
   }
