@@ -1,0 +1,307 @@
+"""独立模拟 MoviePilot V3、馒头和两个下载器，不发任何网络请求。"""
+import ast
+import copy
+import importlib
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+from types import ModuleType, SimpleNamespace as Obj
+from unittest.mock import MagicMock
+
+import pytest
+from torrentool.api import Torrent
+
+ROOT = Path(__file__).resolve().parents[3]
+SOURCE = ROOT / "plugins.v3/mteamflow"
+DATA = b"d4:infod6:lengthi3e4:name4:test12:piece lengthi16384e6:pieces20:01234567890123456789ee"
+BTIH = Torrent.from_string(DATA).info_hash
+ALLOWED = f"121:{BTIH}"
+
+
+@pytest.fixture()
+def runtime(monkeypatch):
+    """仅替换 MP 模块，其余依赖、表单模型、定时器和种子解析使用真实库。"""
+    def stub(name):
+        if name in modules:
+            return modules[name]
+        obj = ModuleType(name)
+        obj.__path__ = [str(SOURCE.parent)] if name == "app.plugins" else []
+        modules[name] = obj
+        monkeypatch.setitem(sys.modules, name, obj)
+        if "." in name:
+            parent, part = name.rsplit(".", 1)
+            setattr(stub(parent), part, obj)
+        return obj
+
+    modules = {}
+    for path in SOURCE.glob("*.py"):
+        for node in ast.walk(ast.parse(path.read_bytes())):
+            if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "app":
+                for entry in node.names:
+                    module = stub(node.module)
+                    if not hasattr(module, entry.name):
+                        setattr(module, entry.name, MagicMock())
+    stub("app.plugins")._PluginBase = object
+    stub("app.sdk.events").eventmanager.register = lambda _: lambda f: f
+    stub("app.sdk.config").settings = Obj(TZ="Asia/Shanghai", PROXY=None)
+    stub("app.schemas").Response = Obj
+    stub("app.schemas").TorrentInfo = lambda **kw: Obj(date_elapsed=None, freedate_diff=None, site_cookie=None, **kw)
+    stub("app.modules.indexer.spider.mtorrent").MTorrentSpider = lambda site: Obj(
+        get_download_url=lambda key: "[dummy]https://api.m-team.cc/api/torrent/genDlToken")
+    stub("app.sdk.network").SitesHelper.return_value.get_indexers.return_value = [
+        {"id": 7, "name": "测试", "domain": "https://kp.m-team.cc/"},
+        {"id": 8, "name": "伪站", "domain": "https://m-team.cc.example.net/"}]
+    name = "app.plugins.mteamflow"
+    previous = {k: sys.modules.pop(k) for k in list(sys.modules)
+                if k == name or k.startswith(name + ".")}
+    try:
+        m = importlib.import_module(name)
+        site = Obj(id=7, name="测试", domain="m-team.cc", public=False)
+        m.SiteOper.return_value.get.return_value = site
+        dl = MagicMock()
+        dl.is_inactive.return_value = False
+        dl.get_torrents.return_value = ([], False)
+        dl.add_torrent.return_value = (True, "")
+        dl.get_torrent_id_by_tag.return_value = BTIH
+        dl.get_downloading_torrents.return_value = []
+        service = Obj(instance=dl, name="qb")
+        helper = m.DownloaderHelper.return_value
+        helper.get_configs.return_value = {"qb": service}
+        helper.get_service.return_value = service
+        helper.is_downloader.side_effect = lambda n, **kw: n == "qbittorrent"
+        app = m.MTeamFlow()
+        db = {}
+        app.get_data = lambda k, *a: copy.deepcopy(db.get(k))
+        app.save_data = lambda k, v: db.update({k: copy.deepcopy(v)})
+        app.del_data = lambda k: db.pop(k, None)
+        app.post_message = app.update_config = MagicMock()
+        app.eventmanager = MagicMock()
+        app.systemmessage = MagicMock()
+        app.chain = MagicMock()
+        app.chain.run_module.return_value = []
+        m.schemas.DownloaderInfo = lambda: Obj(upload_speed=0, download_speed=0)
+        monkeypatch.setattr(m.time, "sleep", lambda _: None)
+        app.init_plugin({"enabled": True, "tasks": [dict(
+            id="abc123", name="测试", site_id=7, downloader="qb", enabled=True,
+            save_path="/test", notify=False, authorization=ALLOWED, except_subscribe=False)]})
+        task = app._task_configs["abc123"]
+        app._MTeamFlow__get_redict_url = MagicMock(return_value="https://api.m-team.cc/data")
+        app._MTeamFlow__download_indirect_content = MagicMock(return_value=DATA)
+        scope = sys.modules[name + ".scope"]
+        scope.fetch = MagicMock(return_value=[dict(id=121, category=429, size=3, name="fixture",
+                                                   status={"discount": "FREE", "hr": False})])
+        with app._task_scope(task.id):
+            yield Obj(app=app, m=m, task=task, db=db, dl=dl, scope=scope, site=site, helper=helper)
+    finally:
+        for k in list(sys.modules):
+            if k == name or k.startswith(name + "."):
+                sys.modules.pop(k)
+        sys.modules.update(previous)
+
+
+def candidate(rt):
+    return rt.scope.candidates(rt.task, None, {"reason_counts": Counter()})[0]
+
+
+def test_default_off_and_contract(runtime):
+    rt = runtime
+    assert rt.task.enabled and rt.task.brush_tag.startswith("MTF429-")
+    assert len(rt.app.get_service()) == 2
+    assert rt.app.get_render_mode() == ("vue", "dist/assets")
+    assert all(r["auth"] == "bear" for r in rt.app.get_api())
+    assert not rt.m.BrushTaskPayload(name="test", site_id=7, downloader="qb").enabled
+    rt.app.init_plugin({})
+    assert not rt.app.get_state() and not rt.app.get_service()
+
+
+def test_roundtrip_and_schedule(runtime):
+    rt = runtime
+    rt.task.cron = "5 1 * * *"
+    rt.task.check_interval = 17
+    assert rt.m.BrushTaskConfig(rt.task.to_dict()).approved == {"121": BTIH}
+    assert rt.app.get_service()[1]["kwargs"]["minutes"] == 17
+    assert rt.app.get_service()[0]["trigger"].__class__.__name__ == "CronTrigger"
+    rt.task.enabled = False
+    assert not rt.app.get_service()
+
+
+@pytest.mark.parametrize("value", ["*", "1:abc", "https://example.org", ALLOWED + "\n" + ALLOWED,
+                                   "121:" + "x"*40, "121:" + "F"*40 + "\n122:" + "f"*40])
+def test_invalid_grants(runtime, value):
+    with pytest.raises(ValueError):
+        runtime.m.BrushTaskPayload(name="test", site_id=7, downloader="qb", authorization=value)
+
+
+def test_invalid_sites_and_tags(runtime):
+    assert set(runtime.scope.sites()) == {"7"}
+    assert not runtime.scope.valid_url("https://m-team.cc.evil.org/")
+    assert not runtime.scope.valid_url("http://m-team.cc/")
+    assert runtime.scope.page_id("https://kp.m-team.cc/detail/121?test=1") == "121"
+    assert runtime.scope.page_id("https://example.org/detail/121") == ""
+    assert runtime.task.brush_tag != runtime.m.BrushTaskConfig({"id": "other"}).brush_tag
+
+
+def test_candidates(runtime):
+    rows = [{"id": 121, "category": 430}, {"id": 555, "category": 429}, {"id": 121, "category": "429"}]
+    assert list(runtime.scope.allowed_rows(runtime.task, rows)) == [("121", rows[-1])]
+    assert not list(runtime.scope.allowed_rows(runtime.task, rows, set()))
+    assert len(list(runtime.scope.allowed_rows(runtime.task, rows, {"121"}))) == 1
+    row = runtime.scope.fetch.return_value[0]
+    row["status"].pop("hr")
+    assert not runtime.scope.candidates(runtime.task, None, {"reason_counts": Counter()})
+    runtime.task.non_hr_label = "verified"
+    row["labelsNew"] = ["verified"]
+    assert candidate(runtime).category == "429"
+    row["status"]["hr"] = True
+    assert not runtime.scope.candidates(runtime.task, None, {"reason_counts": Counter()})
+
+
+def test_qb_add_and_duplicate_guard(runtime):
+    rt = runtime
+    torrent = candidate(rt)
+    assert rt.app._MTeamFlow__download(torrent) == BTIH
+    assert rt.dl.add_torrent.call_args.kwargs["tag"][0] == rt.task.brush_tag
+    rt.dl.get_torrents.return_value = ([{"hash": BTIH}], False)
+    assert not rt.app._MTeamFlow__download(torrent)
+    assert rt.dl.add_torrent.call_count == 1
+
+
+def test_transmission(runtime):
+    rt = runtime
+    rt.helper.is_downloader.side_effect = lambda n, **kw: n == "transmission"
+    rt.dl.add_torrent.return_value = Obj(hashString=BTIH)
+    assert rt.app._MTeamFlow__download(candidate(rt)) == BTIH
+    assert rt.dl.add_torrent.call_args.kwargs["labels"] == [rt.task.brush_tag]
+
+
+@pytest.mark.parametrize("case", ["id", "hash", "size", "pause", "host", "catalog"])
+def test_rejects_unowned_or_changed_download(runtime, case):
+    rt = runtime
+    item = candidate(rt)
+    if case == "id":
+        item.page_url = "https://kp.m-team.cc/detail/122"
+    elif case == "hash":
+        rt.task.approved["121"] = "e"*40
+    elif case == "size":
+        item.size = 99
+    elif case == "pause":
+        rt.task.enabled = False
+    elif case == "host":
+        rt.app._MTeamFlow__get_redict_url.return_value = "https://example.com/x"
+    else:
+        rt.dl.get_torrents.return_value = ([], True)
+    assert not rt.app._MTeamFlow__download(item)
+    rt.dl.add_torrent.assert_not_called()
+
+
+def test_cleanup_boundaries(runtime):
+    rt = runtime
+    item = candidate(rt)
+    rt.app._save_task_data(rt.task.id, "torrents", {BTIH: {"page_url": item.page_url, "owner_hash": BTIH, "task_id": rt.task.id}})
+    row = {"hash": BTIH, "tags": rt.task.brush_tag}
+    rt.dl.get_torrents.return_value = ([row], False)
+    check = lambda: rt.app._confirm_cleanup(rt.task, rt.dl, [BTIH])
+    assert not check()
+    rt.task.allow_cleanup = True
+    assert check() == [BTIH]
+    for value in ("", "刷流-馒头", rt.task.brush_tag + ",保留", rt.task.brush_tag + ",x"):
+        row["tags"] = value
+        assert not check()
+    row["tags"] = rt.task.brush_tag
+    rt.task.strict_admission = True
+    assert not check()
+    rt.task.strict_admission = False
+    rt.task.approved = {"121": "e"*40}
+    assert not check()
+
+
+def test_brush_roundtrip(runtime):
+    rt = runtime
+    report = rt.app._new_run_report("brush")
+    rt.app._run_brush(rt.task, report)
+    assert report["added_count"] == 1, report
+    assert BTIH in rt.app._get_task_data(rt.task.id, "torrents")
+    assert "dummy" not in json.dumps(rt.db)
+    rt.app._run_brush(rt.task, rt.app._new_run_report("brush"))
+    assert rt.dl.add_torrent.call_count == 1
+
+
+def test_automatic_429_excludes_siblings(runtime):
+    rt = runtime
+    rt.task.approved = {}
+    rt.scope.fetch.return_value.extend([{"id": 123, "category": "430"}, {"id": 124}])
+    report = rt.app._new_run_report("brush")
+    rt.app._run_brush(rt.task, report)
+    assert (report["source_count"], report["added_count"]) == (3, 1)
+    assert rt.app._get_task_data(rt.task.id, "torrents")[BTIH]["owner_hash"] == BTIH
+    assert rt.dl.add_torrent.call_count == 1
+
+
+@pytest.mark.parametrize("scenario", ["success", "fail", "disabled", "hr", "unknown", "other_tag", "dynamic", "global"])
+def test_check_and_delete(runtime, scenario):
+    rt = runtime
+    rt.app._run_brush(rt.task, rt.app._new_run_report("brush"))
+    rt.task.allow_cleanup = scenario != "disabled"
+    rt.task.seed_time = 48
+    rt.task.notify = True
+    rt.app._MTeamFlow__send_delete_message = MagicMock()
+    then = int(rt.m.time.time()) - 72 * 3600
+    row = dict(hash=BTIH, name="fixture", tags=rt.task.brush_tag, added_on=then, completion_on=then,
+               total_size=3, progress=1.0, downloaded=3, seeding_time=72*3600, state="uploading")
+    if scenario == "other_tag":
+        row["tags"] += ",MOVIEPILOT"
+    if scenario in ("dynamic", "global"):
+        rt.task.proxy_delete = True
+        rt.task.delete_size_range = "300-400"
+        row["total_size"] = 401 * 1024**3
+        records = rt.app._get_task_data(rt.task.id, "torrents")
+        records[BTIH]["size"] = row["total_size"]
+        rt.app._save_task_data(rt.task.id, "torrents", records)
+        rt.dl.get_completed_torrents.return_value = [row]
+    if scenario in ("hr", "unknown"):
+        records = rt.app._get_task_data(rt.task.id, "torrents")
+        records[BTIH]["hit_and_run"] = True if scenario == "hr" else None
+        rt.app._save_task_data(rt.task.id, "torrents", records)
+    rt.dl.get_torrents.return_value = ([row], False)
+    rt.dl.delete_torrents.return_value = scenario != "fail"
+    report = rt.app._new_run_report("check")
+    if scenario == "global":
+        rt.app._global_proxy_delete = True
+        rt.app._global_delete_size_range = "300-400"
+        assert rt.app._run_global_dynamic_delete() == 1
+        rt.dl.delete_torrents.assert_called_once_with(ids=[BTIH], delete_file=True)
+        return
+    rt.app._run_check(rt.task, report)
+    if scenario in ("success", "fail", "dynamic"):
+        rt.dl.delete_torrents.assert_called_once_with(ids=[BTIH], delete_file=True)
+    else:
+        rt.dl.delete_torrents.assert_not_called()
+    assert report["deleted_count"] == int(scenario in ("success", "dynamic"))
+    assert rt.app._MTeamFlow__send_delete_message.call_count == report["deleted_count"]
+    assert "_plan_reason" not in str(rt.db)
+
+
+@pytest.mark.parametrize("mode", ["ok", "redirect", "badbody", "host", "failcode"])
+def test_exchange_and_torrent_validation(runtime, mode):
+    rt = runtime
+    del rt.app._MTeamFlow__get_redict_url
+    del rt.app._MTeamFlow__download_indirect_content
+    item = candidate(rt)
+    ticket = dict(method="post", params={"id": "121"}, header={"x-api-key": "fixture-only"}, result="data")
+    prefix = rt.m.base64.b64encode(json.dumps(ticket).encode()).decode()
+    item.enclosure = f"[{prefix}]https://api.m-team.cc/api/torrent/genDlToken"
+    request = rt.m.RequestUtils.return_value
+    result = dict(code="1" if mode == "failcode" else "0",
+                  data="https://test.invalid/" if mode == "host" else "https://api.m-team.cc/data")
+    request.post_res.return_value = Obj(status_code=200, json=lambda: result)
+    request.get_res.return_value = Obj(status_code=302 if mode == "redirect" else 200,
+                                        content=b"<html>" if mode == "badbody" else DATA)
+    assert rt.app._MTeamFlow__download(item) == (BTIH if mode == "ok" else None)
+    assert request.post_res.call_args.kwargs["allow_redirects"] is False
+    if mode in ("host", "failcode"):
+        request.get_res.assert_not_called()
+    if mode == "badbody":
+        assert not rt.app._MTeamFlow__download(item)
+        assert request.post_res.call_count == 1
+    assert "fixture-only" not in str(rt.db) and prefix not in str(rt.db)
