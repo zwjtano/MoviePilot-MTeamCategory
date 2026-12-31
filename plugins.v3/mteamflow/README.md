@@ -1,6 +1,12 @@
-# 馒头刷流工作台 1.0.2
+# 馒头刷流工作台 1.0.3
 
 适用于 MoviePilot V3.3.10 及以上 V3 主机。只处理馒头 429 分区，仅用于你有权下载和分发的资源。免费促销指站点流量计费，和内容授权无关。
+
+## 刷新与诊断
+
+同一任务的定时刷新和状态检查会依次运行，普通操作每道锁最多等待 90 秒。两次拉取间隔不足 55 秒时合并重复刷新，手动操作会提示剩余等待时间。历史记录显示触发来源、事件编号和秒级时间。未设置任务或全局带宽上限且关闭严格准入时，跳过带宽采样。
+
+对因未标注考核而排除的条目，普通模式会在本地复核订阅、历史重复、促销、关键词、体积、做种人数和发布时间，每条只计首个不符原因。预览不生成下载地址，不核验下载器、哈希或剩余容量。预览数字不会重复计入过滤总数。全站考核或严格准入时不做这项预览。
 
 ## 第一次使用
 
@@ -37,6 +43,6 @@
 
 基于 jxxghp、InfinityPacer、Seed680 等贡献者的 [MoviePilot-Plugins / BrushFlow 6.1.12](https://github.com/jxxghp/MoviePilot-Plugins/tree/dbdd4e1bf1ea5e5ddc99d0eb6afbaa45ab40efe5/plugins.v3/brushflow) 修改。zwjtano 于 2026-12-30 改编了分区数据源、任务与标签隔离、下载核验、删除保护、通知和界面。工作台依 [GNU GPL 第 3 版](LICENSE) 分发，发布包包含对应源码和构建配置。
 
-在本目录运行 `npm ci --ignore-scripts` 和 `npm run build` 生成 Vue 联邦入口。在仓库根目录按主 README 安装测试依赖，运行 `python -m pytest -q` 和 `python build.py`。安装资产是 `mteamflow_v1.0.2.zip`，根目录为 `mteamflow/`。
+在本目录运行 `npm ci --ignore-scripts` 和 `npm run build` 生成 Vue 联邦入口。在仓库根目录按主 README 安装测试依赖，运行 `python -m pytest -q` 和 `python build.py`。安装资产是 `mteamflow_v1.0.3.zip`，根目录为 `mteamflow/`。
 
 测试采用合成数据和模拟宿主、站点与下载器。通过离线测试不代表已经通过真实站点、NAS 和 MoviePilot 前端联调。

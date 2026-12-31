@@ -96,7 +96,7 @@ def assessment(row, status, task):
     return None, "unmarked", labels
 
 
-def candidates(task, rss, report):
+def candidates(task, rss, report, preview=None):
     """只调用宿主的授权站点和下载配方接口，失败时不回退到全站。"""
     from app.modules.indexer.spider.mtorrent import MTorrentSpider
     from app.schemas import TorrentInfo
@@ -127,23 +127,29 @@ def candidates(task, rss, report):
         duty, state, labels = assessment(row, status, task)
         counts = report.setdefault("hr_counts", {})
         counts[state] = counts.get(state, 0) + 1
+        preview_only = False
         if task.hr == "yes" and duty is not False:
             if state != "unmarked" or not task.allow_unmarked or task.strict_admission:
                 reason = {"required": "明确存在 H&R 或全站考核", "invalid": "考核字段无法解析",
                           "unmarked": "站点未标注 H&R"}[state]
                 report["reason_counts"][reason] += 1
-                continue
+                if preview is None or state != "unmarked" or task.strict_admission or task.site_hr_active:
+                    continue
+                preview_only = True
         try:
             size, seeds, peers = int(row["size"]), int(status.get("seeders", 0)), int(status.get("leechers", 0))
             if size < 1 or min(seeds, peers) < 0:
                 raise ValueError
         except (KeyError, ValueError, TypeError, OverflowError):
-            report["reason_counts"]["体积或人数异常"] += 1
+            if preview_only:
+                preview.append(None)
+            else:
+                report["reason_counts"]["体积或人数异常"] += 1
             continue
-        result.append(TorrentInfo(
+        fields = dict(
             site=task.site_id, site_name=site.get("name"), site_ua=site.get("ua"),
             site_proxy=bool(site.get("proxy")), site_downloader=task.downloader,
-            page_url=f"https://kp.m-team.cc/detail/{key}", enclosure=spider.get_download_url(key),
+            page_url=f"https://kp.m-team.cc/detail/{key}",
             title=str(row["name"]), description=str(row.get("smallDescr") or ""),
             size=size, seeders=seeds, peers=peers, labels=labels, hit_and_run=duty,
             pubdate=created.strftime("%Y-%m-%d %H:%M:%S") if created else None,
@@ -151,7 +157,11 @@ def candidates(task, rss, report):
             downloadvolumefactor=0 if promo in ("Free", "2×Free") else 1,
             uploadvolumefactor=2 if promo.startswith("2×") else 1,
             volume_factor=promo, category=CATEGORY,
-        ))
+        )
+        if preview_only:
+            preview.append(fields)
+        else:
+            result.append(TorrentInfo(**fields, enclosure=spider.get_download_url(key)))
     skipped = len(rows) - len(permitted)
     if skipped:
         report["reason_counts"]["首页范围核验未通过（含授权及 RSS）"] += skipped

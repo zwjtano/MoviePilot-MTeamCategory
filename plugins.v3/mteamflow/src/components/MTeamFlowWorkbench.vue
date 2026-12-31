@@ -627,7 +627,7 @@ defineExpose({ loadStatus, refreshAll, loading, saving })
                     <div>
                       <div class="text-subtitle-1 font-weight-medium">最近一次刷新</div>
                       <div class="text-body-2 text-medium-emphasis">
-                        {{ latestBrushRun ? `${formatDateTime(latestBrushRun.started_at)} · ${formatDuration(latestBrushRun.started_at, latestBrushRun.finished_at)}` : '暂无运行记录' }}
+                        {{ latestBrushRun ? `${formatDateTime(latestBrushRun.started_at, true)} · ${formatDuration(latestBrushRun.started_at, latestBrushRun.finished_at)}` : '暂无运行记录' }}
                       </div>
                     </div>
                     <VChip v-if="latestBrushRun" :color="latestBrushRun.success === false ? 'error' : 'success'" size="small" variant="tonal">
@@ -725,7 +725,7 @@ defineExpose({ loadStatus, refreshAll, loading, saving })
                     {{ latestBrushRun ? `刷流刷新 #${latestBrushRun.id.slice(0, 8)}` : '暂无刷流刷新记录' }}
                   </div>
                   <div class="text-body-2 text-medium-emphasis">
-                    {{ latestBrushRun ? `${formatDateTime(latestBrushRun.started_at)} · ${formatDuration(latestBrushRun.started_at, latestBrushRun.finished_at)}` : '执行一次任务后将显示筛选流水线和过滤原因' }}
+                    {{ latestBrushRun ? `${formatDateTime(latestBrushRun.started_at, true)} · ${formatDuration(latestBrushRun.started_at, latestBrushRun.finished_at)}` : '执行一次任务后将显示筛选流水线和过滤原因' }}
                   </div>
                 </div>
                 <VChip v-if="latestBrushRun" :color="latestBrushRun.success === false ? 'error' : 'success'" variant="tonal">
@@ -738,6 +738,11 @@ defineExpose({ loadStatus, refreshAll, loading, saving })
               </VAlert>
               <VAlert v-else-if="latestBrushRun?.hr_counts?.unmarked" type="info" variant="tonal" density="compact">
                 {{ latestBrushRun.hr_counts.unmarked }} 个条目未标注考核。未标注不代表免考核，相关种子禁止自动清理。
+              </VAlert>
+              <VAlert v-if="latestBrushRun?.unmarked_preview" type="info" variant="tonal" density="compact">
+                <strong>未标注考核的 {{ latestBrushRun.unmarked_preview.count }} 条中，{{ latestBrushRun.unmarked_preview.matched }} 条符合其他列表规则。</strong>
+                <div v-for="(count, reason) in latestBrushRun.unmarked_preview.reasons" :key="reason">{{ reason }} · {{ count }} 条</div>
+                仅统计每条的首个不符原因，未核验下载器、哈希和剩余容量。这些条目均已跳过。
               </VAlert>
               <div class="mteamflow-diagnostic-grid">
                 <VSheet tag="section" class="mteamflow-panel app-surface-static">
@@ -787,9 +792,9 @@ defineExpose({ loadStatus, refreshAll, loading, saving })
                       :color="run.success === false ? 'error' : run.kind === 'brush' ? 'primary' : 'info'"
                     />
                     <div>
-                      <strong>{{ run.kind === 'brush' ? '刷流刷新' : '种子检查' }}</strong>
+                      <strong>{{ run.kind === 'brush' ? '刷流刷新' : '种子检查' }}<template v-if="run.origin"> · {{ run.origin }} · #{{ run.id.slice(0, 8) }}</template></strong>
                       <span>
-                        {{ formatDateTime(run.started_at) }} · {{ formatDuration(run.started_at, run.finished_at) }} ·
+                        {{ formatDateTime(run.started_at, true) }} · {{ formatDuration(run.started_at, run.finished_at) }} ·
                         {{ run.kind === 'brush' ? `新增 ${run.added_count || 0}，过滤 ${run.filtered_count || 0}` : `活跃 ${run.active_count || 0}，删除 ${run.deleted_count || 0}` }}
                       </span>
                       <span v-if="run.error" class="text-error">{{ run.error }}</span>

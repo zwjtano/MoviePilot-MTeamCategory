@@ -9,6 +9,7 @@ import time
 import uuid
 from collections import Counter
 from contextlib import contextmanager
+from types import SimpleNamespace
 from datetime import datetime, timedelta
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple, Union
 from urllib.parse import parse_qs, parse_qsl, unquote, urlencode, urljoin, urlparse, urlunparse
@@ -230,7 +231,7 @@ class MTeamFlow(_PluginBase):
     plugin_name = "馒头刷流工作台"
     plugin_desc = "馒头 429 分区多任务工作台，支持调度、下载器、清理与诊断。"
     plugin_icon = "mteamflow.png"
-    plugin_version = "1.0.2"
+    plugin_version = "1.0.3"
     plugin_author = "zwjtano, jxxghp, InfinityPacer, Seed680"
     author_url = "https://github.com/zwjtano"
     plugin_config_prefix = "mteamflow_"
@@ -254,6 +255,7 @@ class MTeamFlow(_PluginBase):
         raw_config = config or {}
         self._task_context = threading.local()
         self._task_locks: Dict[str, threading.Lock] = {}
+        self._operation_locks = {}
         self._brush_lock = threading.Lock()
         self._global_delete_lock = threading.Lock()
         self._runtime_lock = threading.Lock()
@@ -617,6 +619,7 @@ class MTeamFlow(_PluginBase):
             return schemas.Response(success=False, message="任务仍有活跃种子，请先处理后再删除")
         self._task_configs.pop(task_id, None)
         self._task_locks.pop(task_id, None)
+        self._operation_locks.pop(task_id, None)
         self._runtime.pop(task_id, None)
         for data_name in self.TASK_DATA_NAMES:
             self.del_data(self._task_data_key(task_id, data_name))
@@ -1086,11 +1089,15 @@ class MTeamFlow(_PluginBase):
             return schemas.Response(success=False, message="刷流任务不存在")
         if not self.get_state() or not task.enabled:
             return schemas.Response(success=False, message="插件或任务未启用")
+        if operation == "brush":
+            remaining = self._refresh_cooldown(task_id)
+            if remaining:
+                return schemas.Response(success=False, message=f"刚刚已刷新，请在 {remaining} 秒后重试")
         if not self._mark_task_queued(task_id, operation):
             return schemas.Response(success=False, message="任务已有操作正在执行")
         target = self.brush if operation == "brush" else self.check
         try:
-            ThreadHelper().submit(target, task_id)
+            ThreadHelper().submit(lambda tid: target(tid, origin="手动"), task_id)
         except Exception as err:
             self._set_runtime(task_id, state="idle", operation=None, last_error=str(err))
             logger.error(f"提交刷流任务 [{task.name}] 失败：{str(err)}")
@@ -1384,17 +1391,73 @@ class MTeamFlow(_PluginBase):
         except (TypeError, ValueError):
             return None
 
-    def brush(self, task_id: Optional[str] = None) -> None:
-        """执行单个任务的站点刷新、选种和下载流程"""
+    def _refresh_cooldown(self, task_id: str) -> int:
+        """按实际拉取时间去重，检查记录和未发请求的刷新不影响间隔。"""
+        for run in self._get_task_data(task_id, "runs") or []:
+            fetched = run.get("fetch_at")
+            if run.get("kind") == "brush" and isinstance(fetched, (int, float)):
+                age = time.time() - fetched
+                return 55 - int(age) if 0 <= age < 55 else 0
+        return 0
+
+    def _dispatch(self, task_id, kind, origin, wait_for_lock=False):
+        """串行执行同任务的完整操作。全局清理只持内层数据锁，避免交叉等待。"""
         task = self._get_task_config(task_id)
         if not task or not self.get_state() or not task.enabled:
             return
-        task_lock = self._task_locks.setdefault(task.id, threading.Lock())
-        if not task_lock.acquire(blocking=False):
-            logger.info(f"刷流任务 [{task.name}] 已有操作执行中，本轮跳过")
+        gate = self._operation_locks.setdefault(task.id, threading.Lock())
+        if not gate.acquire(timeout=-1 if wait_for_lock else 90):
+            logger.warning(f"刷流任务 [{task.name}] {origin} {kind} 等待超时")
             return
-        report = self._new_run_report("brush")
-        self._set_runtime(task.id, state="running", operation="brush", last_error=None)
+        try:
+            if self._get_task_config(task.id) is not task or not self.get_state() or not task.enabled:
+                return
+            if kind == "brush":
+                remaining = self._refresh_cooldown(task.id)
+                if remaining:
+                    logger.info(f"刷流任务 [{task.name}] {origin}刷新已合并，剩余 {remaining} 秒")
+                    return
+            task_lock = self._task_locks.setdefault(task.id, threading.Lock())
+            if not task_lock.acquire(timeout=-1 if wait_for_lock else 90):
+                logger.warning(f"刷流任务 [{task.name}] 等待数据锁超时")
+                return
+            try:
+                if self._get_task_config(task.id) is not task or not self.get_state() or not task.enabled:
+                    return
+                self._set_runtime(task.id, state="running", operation=kind, last_error=None)
+                report = self._new_run_report(kind)
+                report["origin"] = origin
+                logger.info(f"刷流任务 [{task.name}] {origin} {kind} 开始 #{report['id'][:8]}")
+                if kind == "brush":
+                    self._brush_once(task, report)
+                else:
+                    self._check_once(task, report)
+            finally:
+                task_lock.release()
+            if kind == "check" and self._global_dynamic_delete_enabled():
+                try:
+                    count = self._run_global_dynamic_delete()
+                    report["global_deleted_count"] = count
+                    report["deleted_count"] += count
+                except Exception as err:
+                    report.update({"success": False, "error": str(err)})
+                    self._set_runtime(task.id, last_error=str(err))
+                    logger.error(f"全局动态删种失败：{str(err)}")
+            report["finished_at"] = self._now_iso()
+            self._append_run(task.id, report)
+        finally:
+            try:
+                if self._get_task_config(task.id) is task:
+                    self._set_runtime(task.id, state="idle", operation=None)
+            finally:
+                gate.release()
+        if kind == "brush" and report.get("added_count"):
+            self._refresh_scheduler()
+
+    def brush(self, task_id: Optional[str] = None, *, origin="定时") -> None:
+        self._dispatch(task_id, "brush", origin)
+
+    def _brush_once(self, task, report):
         try:
             with self._brush_lock, self._task_scope(task.id):
                 self._run_brush(task, report)
@@ -1403,13 +1466,6 @@ class MTeamFlow(_PluginBase):
             report.update({"success": False, "error": str(err)})
             self._set_runtime(task.id, last_error=str(err))
             logger.error(f"刷流任务 [{task.name}] 执行失败：{str(err)}")
-        finally:
-            report["finished_at"] = self._now_iso()
-            self._append_run(task.id, report)
-            self._set_runtime(task.id, state="idle", operation=None)
-            task_lock.release()
-            if report.get("added_count"):
-                self._refresh_scheduler()
 
     def _run_brush(self, task: BrushTaskConfig, report: dict) -> None:
         """在已绑定任务上下文中执行刷流核心流程"""
@@ -1448,7 +1504,7 @@ class MTeamFlow(_PluginBase):
             report["reason_counts"][reason] = 1
             return
         all_torrent_tasks = self._load_all_torrent_tasks()
-        subscribe_titles = self.__get_subscribe_titles()
+        subscribe_titles = self.__get_subscribe_titles() if task.except_subscribe else set()
         self.__brush_site_torrents(
             site=site,
             torrent_tasks=torrent_tasks,
@@ -1499,8 +1555,16 @@ class MTeamFlow(_PluginBase):
             report["result"] = "precondition_blocked"
             report["reason_counts"]["缺少独立目录"] += 1
             return
+        report["fetch_at"] = time.time()
         rss = (TorrentsChain().rss(domain=site.domain) or []) if task.rss_support else None
-        torrents = candidates(task, rss, report)
+        preview = []
+        torrents = candidates(task, rss, report, preview=preview)
+        if preview:
+            try:
+                report["unmarked_preview"] = self._preview_unmarked(
+                    preview, task, all_torrent_tasks, subscribe_titles)
+            except Exception as err:
+                logger.warning(f"未标注条目统计失败：{type(err).__name__}")
         if not torrents:
             report["result"] = "no_candidates"
             return
@@ -1787,11 +1851,14 @@ class MTeamFlow(_PluginBase):
             return False, f"同时下载任务数达到上限 {task.maxdlcount}"
         if not include_network_conditions:
             return True, None
+        global_maxupspeed = getattr(self, "_global_maxupspeed", None)
+        global_maxdlspeed = getattr(self, "_global_maxdlspeed", None)
+        if not task.strict_admission and not any((global_maxupspeed, global_maxdlspeed,
+                                                 task.maxupspeed, task.maxdlspeed)):
+            return True, None
         avg_upload_speed, avg_download_speed = self.__get_average_bandwidth()
         if avg_upload_speed is None or avg_download_speed is None:
             return (False, "带宽未知") if task.strict_admission else (True, None)
-        global_maxupspeed = getattr(self, "_global_maxupspeed", None)
-        global_maxdlspeed = getattr(self, "_global_maxdlspeed", None)
         if global_maxupspeed and avg_upload_speed >= float(global_maxupspeed) * 1024:
             return False, f"全局总上传带宽达到上限 {global_maxupspeed} KB/s"
         if global_maxdlspeed and avg_download_speed >= float(global_maxdlspeed) * 1024:
@@ -1811,6 +1878,39 @@ class MTeamFlow(_PluginBase):
         task = self._get_task_config()
         if not task:
             return False, "任务配置不存在"
+        passed, reason = self._check_listing_identity(task, torrent, torrent_tasks)
+        if not passed:
+            return False, reason
+        if task.strict_admission:
+            reason = self._strict_candidate(task, torrent)
+            if reason:
+                return False, reason
+        if task.hr == "yes" and torrent.hit_and_run is None and (not task.allow_unmarked or task.strict_admission):
+            return False, "站点未标注 H&R"
+        if task.hr == "yes" and (task.site_hr_active or torrent.hit_and_run):
+            return False, "存在 H&R"
+        return self._check_listing_filters(task, torrent)
+
+    def _preview_unmarked(self, rows, task, torrent_tasks, subscriptions):
+        """纯本地统计，只读无下载地址的字段，禁止将预览送入候选列表。"""
+        reasons = Counter()
+        for fields in rows:
+            if fields is None:
+                reasons["体积或人数异常"] += 1
+                continue
+            item = SimpleNamespace(**fields)
+            if self._matches_subscription(item, subscriptions):
+                reasons["命中订阅内容"] += 1
+                continue
+            passed, reason = self._check_listing_identity(task, item, torrent_tasks)
+            if passed:
+                passed, reason = self._check_listing_filters(task, item)
+            if not passed:
+                reasons[reason] += 1
+        return {"count": len(rows), "matched": len(rows) - sum(reasons.values()),
+                "reasons": dict(reasons.most_common())}
+
+    def _check_listing_identity(self, task, torrent, torrent_tasks):
         task_key = f"{torrent.site_name}{torrent.title}"
         if any(task_key == f"{item.get('site_name')}{item.get('title')}" for item in torrent_tasks.values()):
             return False, "重复种子"
@@ -1830,14 +1930,9 @@ class MTeamFlow(_PluginBase):
             return False, "非免费种子"
         if task.freeleech == "2xfree" and torrent.uploadvolumefactor != 2:
             return False, "非双倍上传种子"
-        if task.strict_admission:
-            reason = self._strict_candidate(task, torrent)
-            if reason:
-                return False, reason
-        if task.hr == "yes" and torrent.hit_and_run is None and (not task.allow_unmarked or task.strict_admission):
-            return False, "站点未标注 H&R"
-        if task.hr == "yes" and (task.site_hr_active or torrent.hit_and_run):
-            return False, "存在 H&R"
+        return True, None
+
+    def _check_listing_filters(self, task, torrent):
         if task.include:
             include_match = bool(
                 (torrent.title and re.search(task.include, torrent.title, re.I))
@@ -1874,17 +1969,10 @@ class MTeamFlow(_PluginBase):
                 return False, "发布时间不在范围内"
         return True, None
 
-    def check(self, task_id: Optional[str] = None, wait_for_lock: bool = False) -> None:
-        """执行状态同步、删种和归档，到期检查可等待同任务的当前操作"""
-        task = self._get_task_config(task_id)
-        if not task or not self.get_state() or not task.enabled:
-            return
-        task_lock = self._task_locks.setdefault(task.id, threading.Lock())
-        if not task_lock.acquire(blocking=wait_for_lock):
-            logger.info(f"刷流任务 [{task.name}] 已有操作执行中，本轮检查跳过")
-            return
-        report = self._new_run_report("check")
-        self._set_runtime(task.id, state="running", operation="check", last_error=None)
+    def check(self, task_id: Optional[str] = None, wait_for_lock: bool = False, *, origin="定时") -> None:
+        self._dispatch(task_id, "check", "到期" if wait_for_lock else origin, wait_for_lock)
+
+    def _check_once(self, task, report):
         try:
             with self._task_scope(task.id):
                 self._run_check(task, report)
@@ -1893,20 +1981,6 @@ class MTeamFlow(_PluginBase):
             report.update({"success": False, "error": str(err)})
             self._set_runtime(task.id, last_error=str(err))
             logger.error(f"刷流任务 [{task.name}] 检查失败：{str(err)}")
-        finally:
-            task_lock.release()
-        if self._global_dynamic_delete_enabled():
-            try:
-                global_deleted_count = self._run_global_dynamic_delete()
-                report["global_deleted_count"] = global_deleted_count
-                report["deleted_count"] = report.get("deleted_count", 0) + global_deleted_count
-            except Exception as err:
-                report.update({"success": False, "error": str(err)})
-                self._set_runtime(task.id, last_error=str(err))
-                logger.error(f"全局动态删种失败：{str(err)}")
-        report["finished_at"] = self._now_iso()
-        self._append_run(task.id, report)
-        self._set_runtime(task.id, state="idle", operation=None)
 
     def _confirm_cleanup(self, task, downloader, keys):
         """执行前重新读取标签和托管记录，任何异常均跳过。"""
@@ -3351,6 +3425,12 @@ class MTeamFlow(_PluginBase):
         return {title for titles, _ in self._subscribe_infos.values() for title in titles}
 
     @staticmethod
+    def _matches_subscription(torrent, titles):
+        title = (torrent.title or "").casefold()
+        description = (torrent.description or "").casefold()
+        return any(item.casefold() in title or item.casefold() in description for item in titles)
+
+    @staticmethod
     def __filter_torrents_contains_subscribe(
         torrents: List[TorrentInfo],
         subscribe_titles: Set[str],
@@ -3362,7 +3442,7 @@ class MTeamFlow(_PluginBase):
         for torrent in torrents:
             title = torrent.title or ""
             description = torrent.description or ""
-            if any(item.casefold() in title.casefold() or item.casefold() in description.casefold() for item in subscribe_titles):
+            if MTeamFlow._matches_subscription(torrent, subscribe_titles):
                 logger.info(f"命中订阅内容，排除种子：{title}|{description}")
                 continue
             included.append(torrent)

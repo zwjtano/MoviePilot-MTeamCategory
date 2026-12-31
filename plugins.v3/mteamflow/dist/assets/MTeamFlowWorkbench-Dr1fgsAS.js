@@ -1,5 +1,5 @@
 import { importShared } from './__federation_fn_import-JrT3xvdd.js';
-import { _ as _export_sfc, c as cloneTask, n as normalizeTask, t as taskStateMeta, a as formatDateTime, f as formatBytes, b as formatDuration, d as torrentProgress, u as unwrapResponse, e as normalizeSettings } from './_plugin-vue_export-helper-BVhYlNr8.js';
+import { _ as _export_sfc, c as cloneTask, n as normalizeTask, t as taskStateMeta, a as formatDateTime, f as formatBytes, b as formatDuration, d as torrentProgress, u as unwrapResponse, e as normalizeSettings } from './_plugin-vue_export-helper-CccPOSaZ.js';
 
 const {unref:_unref$1,toDisplayString:_toDisplayString$1,createTextVNode:_createTextVNode$1,resolveComponent:_resolveComponent$1,withCtx:_withCtx$1,createVNode:_createVNode$1,createElementVNode:_createElementVNode$1,openBlock:_openBlock$1,createBlock:_createBlock$1,createCommentVNode:_createCommentVNode$1,Fragment:_Fragment$1,createElementBlock:_createElementBlock$1,withModifiers:_withModifiers} = await importShared('vue');
 
@@ -2154,7 +2154,7 @@ return (_ctx, _cache) => {
                                   _createElementVNode("header", _hoisted_24, [
                                     _createElementVNode("div", null, [
                                       _cache[46] || (_cache[46] = _createElementVNode("div", { class: "text-subtitle-1 font-weight-medium" }, "最近一次刷新", -1)),
-                                      _createElementVNode("div", _hoisted_25, _toDisplayString(latestBrushRun.value ? `${_unref(formatDateTime)(latestBrushRun.value.started_at)} · ${_unref(formatDuration)(latestBrushRun.value.started_at, latestBrushRun.value.finished_at)}` : '暂无运行记录'), 1)
+                                      _createElementVNode("div", _hoisted_25, _toDisplayString(latestBrushRun.value ? `${_unref(formatDateTime)(latestBrushRun.value.started_at, true)} · ${_unref(formatDuration)(latestBrushRun.value.started_at, latestBrushRun.value.finished_at)}` : '暂无运行记录'), 1)
                                     ]),
                                     (latestBrushRun.value)
                                       ? (_openBlock(), _createBlock(_component_VChip, {
@@ -2358,7 +2358,7 @@ return (_ctx, _cache) => {
                             _createElementVNode("div", _hoisted_35, [
                               _createElementVNode("div", null, [
                                 _createElementVNode("div", _hoisted_36, _toDisplayString(latestBrushRun.value ? `刷流刷新 #${latestBrushRun.value.id.slice(0, 8)}` : '暂无刷流刷新记录'), 1),
-                                _createElementVNode("div", _hoisted_37, _toDisplayString(latestBrushRun.value ? `${_unref(formatDateTime)(latestBrushRun.value.started_at)} · ${_unref(formatDuration)(latestBrushRun.value.started_at, latestBrushRun.value.finished_at)}` : '执行一次任务后将显示筛选流水线和过滤原因'), 1)
+                                _createElementVNode("div", _hoisted_37, _toDisplayString(latestBrushRun.value ? `${_unref(formatDateTime)(latestBrushRun.value.started_at, true)} · ${_unref(formatDuration)(latestBrushRun.value.started_at, latestBrushRun.value.finished_at)}` : '执行一次任务后将显示筛选流水线和过滤原因'), 1)
                               ]),
                               (latestBrushRun.value)
                                 ? (_openBlock(), _createBlock(_component_VChip, {
@@ -2398,13 +2398,30 @@ return (_ctx, _cache) => {
                                     _: 1
                                   }))
                                 : _createCommentVNode("", true),
+                            (latestBrushRun.value?.unmarked_preview)
+                              ? (_openBlock(), _createBlock(_component_VAlert, {
+                                  key: 2,
+                                  type: "info",
+                                  variant: "tonal",
+                                  density: "compact"
+                                }, {
+                                  default: _withCtx(() => [
+                                    _createElementVNode("strong", null, "未标注考核的 " + _toDisplayString(latestBrushRun.value.unmarked_preview.count) + " 条中，" + _toDisplayString(latestBrushRun.value.unmarked_preview.matched) + " 条符合其他列表规则。", 1),
+                                    (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(latestBrushRun.value.unmarked_preview.reasons, (count, reason) => {
+                                      return (_openBlock(), _createElementBlock("div", { key: reason }, _toDisplayString(reason) + " · " + _toDisplayString(count) + " 条", 1))
+                                    }), 128)),
+                                    _cache[58] || (_cache[58] = _createTextVNode(" 仅统计每条的首个不符原因，未核验下载器、哈希和剩余容量。这些条目均已跳过。 ", -1))
+                                  ]),
+                                  _: 1
+                                }))
+                              : _createCommentVNode("", true),
                             _createElementVNode("div", _hoisted_38, [
                               _createVNode(_component_VSheet, {
                                 tag: "section",
                                 class: "mteamflow-panel app-surface-static"
                               }, {
                                 default: _withCtx(() => [
-                                  _cache[58] || (_cache[58] = _createElementVNode("header", { class: "mteamflow-panel__head" }, [
+                                  _cache[59] || (_cache[59] = _createElementVNode("header", { class: "mteamflow-panel__head" }, [
                                     _createElementVNode("div", null, [
                                       _createElementVNode("div", { class: "text-subtitle-1 font-weight-medium" }, "选种流水线"),
                                       _createElementVNode("div", { class: "text-body-2 text-medium-emphasis" }, "本轮候选在各阶段的剩余数量")
@@ -2440,7 +2457,7 @@ return (_ctx, _cache) => {
                                 class: "mteamflow-panel app-surface-static"
                               }, {
                                 default: _withCtx(() => [
-                                  _cache[59] || (_cache[59] = _createElementVNode("header", { class: "mteamflow-panel__head" }, [
+                                  _cache[60] || (_cache[60] = _createElementVNode("header", { class: "mteamflow-panel__head" }, [
                                     _createElementVNode("div", null, [
                                       _createElementVNode("div", { class: "text-subtitle-1 font-weight-medium" }, "过滤原因"),
                                       _createElementVNode("div", { class: "text-body-2 text-medium-emphasis" }, "本轮未进入下载器的候选分布")
@@ -2475,7 +2492,7 @@ return (_ctx, _cache) => {
                               class: "mteamflow-panel app-surface-static"
                             }, {
                               default: _withCtx(() => [
-                                _cache[60] || (_cache[60] = _createElementVNode("header", { class: "mteamflow-panel__head" }, [
+                                _cache[61] || (_cache[61] = _createElementVNode("header", { class: "mteamflow-panel__head" }, [
                                   _createElementVNode("div", null, [
                                     _createElementVNode("div", { class: "text-subtitle-1 font-weight-medium" }, "最近事件"),
                                     _createElementVNode("div", { class: "text-body-2 text-medium-emphasis" }, "刷流刷新与种子检查独立记录")
@@ -2491,8 +2508,15 @@ return (_ctx, _cache) => {
                                         color: run.success === false ? 'error' : run.kind === 'brush' ? 'primary' : 'info'
                                       }, null, 8, ["icon", "color"]),
                                       _createElementVNode("div", null, [
-                                        _createElementVNode("strong", null, _toDisplayString(run.kind === 'brush' ? '刷流刷新' : '种子检查'), 1),
-                                        _createElementVNode("span", null, _toDisplayString(_unref(formatDateTime)(run.started_at)) + " · " + _toDisplayString(_unref(formatDuration)(run.started_at, run.finished_at)) + " · " + _toDisplayString(run.kind === 'brush' ? `新增 ${run.added_count || 0}，过滤 ${run.filtered_count || 0}` : `活跃 ${run.active_count || 0}，删除 ${run.deleted_count || 0}`), 1),
+                                        _createElementVNode("strong", null, [
+                                          _createTextVNode(_toDisplayString(run.kind === 'brush' ? '刷流刷新' : '种子检查'), 1),
+                                          (run.origin)
+                                            ? (_openBlock(), _createElementBlock(_Fragment, { key: 0 }, [
+                                                _createTextVNode(" · " + _toDisplayString(run.origin) + " · #" + _toDisplayString(run.id.slice(0, 8)), 1)
+                                              ], 64))
+                                            : _createCommentVNode("", true)
+                                        ]),
+                                        _createElementVNode("span", null, _toDisplayString(_unref(formatDateTime)(run.started_at, true)) + " · " + _toDisplayString(_unref(formatDuration)(run.started_at, run.finished_at)) + " · " + _toDisplayString(run.kind === 'brush' ? `新增 ${run.added_count || 0}，过滤 ${run.filtered_count || 0}` : `活跃 ${run.active_count || 0}，删除 ${run.deleted_count || 0}`), 1),
                                         (run.error)
                                           ? (_openBlock(), _createElementBlock("span", _hoisted_45, _toDisplayString(run.error), 1))
                                           : _createCommentVNode("", true)
@@ -2517,7 +2541,7 @@ return (_ctx, _cache) => {
                                 class: "mteamflow-panel app-surface-static"
                               }, {
                                 default: _withCtx(() => [
-                                  _cache[77] || (_cache[77] = _createElementVNode("header", { class: "mteamflow-panel__head" }, [
+                                  _cache[78] || (_cache[78] = _createElementVNode("header", { class: "mteamflow-panel__head" }, [
                                     _createElementVNode("div", null, [
                                       _createElementVNode("div", { class: "text-subtitle-1 font-weight-medium" }, "任务规则"),
                                       _createElementVNode("div", { class: "text-body-2 text-medium-emphasis" }, "当前服务端生效配置")
@@ -2525,67 +2549,67 @@ return (_ctx, _cache) => {
                                   ], -1)),
                                   _createElementVNode("dl", _hoisted_48, [
                                     _createElementVNode("div", null, [
-                                      _cache[61] || (_cache[61] = _createElementVNode("dt", null, "限定清单", -1)),
+                                      _cache[62] || (_cache[62] = _createElementVNode("dt", null, "限定清单", -1)),
                                       _createElementVNode("dd", null, _toDisplayString(!taskConfig.value.authorization ? '按规则自动选种' : (taskConfig.value.authorization || '').split(/\r?\n/).filter(x => x.trim()).length + ' 项'), 1)
                                     ]),
                                     _createElementVNode("div", null, [
-                                      _cache[62] || (_cache[62] = _createElementVNode("dt", null, "自动清理", -1)),
+                                      _cache[63] || (_cache[63] = _createElementVNode("dt", null, "自动清理", -1)),
                                       _createElementVNode("dd", null, _toDisplayString(taskConfig.value.allow_cleanup && !taskConfig.value.strict_admission ? '已允许' : '关闭'), 1)
                                     ]),
                                     _createElementVNode("div", null, [
-                                      _cache[63] || (_cache[63] = _createElementVNode("dt", null, "任务状态", -1)),
+                                      _cache[64] || (_cache[64] = _createElementVNode("dt", null, "任务状态", -1)),
                                       _createElementVNode("dd", null, _toDisplayString(selectedTask.value.enabled ? '启用' : '暂停'), 1)
                                     ]),
                                     _createElementVNode("div", null, [
-                                      _cache[64] || (_cache[64] = _createElementVNode("dt", null, "通知", -1)),
+                                      _cache[65] || (_cache[65] = _createElementVNode("dt", null, "通知", -1)),
                                       _createElementVNode("dd", null, _toDisplayString(taskConfig.value.notify ? '发送' : '关闭'), 1)
                                     ]),
                                     _createElementVNode("div", null, [
-                                      _cache[65] || (_cache[65] = _createElementVNode("dt", null, "站点", -1)),
+                                      _cache[66] || (_cache[66] = _createElementVNode("dt", null, "站点", -1)),
                                       _createElementVNode("dd", null, _toDisplayString(selectedTask.value.site_name), 1)
                                     ]),
                                     _createElementVNode("div", null, [
-                                      _cache[66] || (_cache[66] = _createElementVNode("dt", null, "下载器", -1)),
+                                      _cache[67] || (_cache[67] = _createElementVNode("dt", null, "下载器", -1)),
                                       _createElementVNode("dd", null, _toDisplayString(selectedTask.value.downloader), 1)
                                     ]),
                                     _createElementVNode("div", null, [
-                                      _cache[67] || (_cache[67] = _createElementVNode("dt", null, "种子大小", -1)),
+                                      _cache[68] || (_cache[68] = _createElementVNode("dt", null, "种子大小", -1)),
                                       _createElementVNode("dd", null, _toDisplayString(taskConfig.value.size || '不限'), 1)
                                     ]),
                                     _createElementVNode("div", null, [
-                                      _cache[68] || (_cache[68] = _createElementVNode("dt", null, "做种人数", -1)),
+                                      _cache[69] || (_cache[69] = _createElementVNode("dt", null, "做种人数", -1)),
                                       _createElementVNode("dd", null, _toDisplayString(taskConfig.value.seeder || '不限'), 1)
                                     ]),
                                     _createElementVNode("div", null, [
-                                      _cache[69] || (_cache[69] = _createElementVNode("dt", null, "发布时间", -1)),
+                                      _cache[70] || (_cache[70] = _createElementVNode("dt", null, "发布时间", -1)),
                                       _createElementVNode("dd", null, _toDisplayString(taskConfig.value.pubtime ? `${taskConfig.value.pubtime} 分钟` : '不限'), 1)
                                     ]),
                                     _createElementVNode("div", null, [
-                                      _cache[70] || (_cache[70] = _createElementVNode("dt", null, "排除 H&R", -1)),
+                                      _cache[71] || (_cache[71] = _createElementVNode("dt", null, "排除 H&R", -1)),
                                       _createElementVNode("dd", null, _toDisplayString(taskConfig.value.hr === 'yes' ? '是' : '否'), 1)
                                     ]),
                                     _createElementVNode("div", null, [
-                                      _cache[71] || (_cache[71] = _createElementVNode("dt", null, "未标注考核", -1)),
+                                      _cache[72] || (_cache[72] = _createElementVNode("dt", null, "未标注考核", -1)),
                                       _createElementVNode("dd", null, _toDisplayString(taskConfig.value.site_hr_active ? '全站考核' : taskConfig.value.strict_admission || (taskConfig.value.hr === 'yes' && !taskConfig.value.allow_unmarked) ? '跳过' : '可筛选，禁止自动清理'), 1)
                                     ]),
                                     _createElementVNode("div", null, [
-                                      _cache[72] || (_cache[72] = _createElementVNode("dt", null, "包含规则", -1)),
+                                      _cache[73] || (_cache[73] = _createElementVNode("dt", null, "包含规则", -1)),
                                       _createElementVNode("dd", null, _toDisplayString(taskConfig.value.include || '无'), 1)
                                     ]),
                                     _createElementVNode("div", null, [
-                                      _cache[73] || (_cache[73] = _createElementVNode("dt", null, "排除规则", -1)),
+                                      _cache[74] || (_cache[74] = _createElementVNode("dt", null, "排除规则", -1)),
                                       _createElementVNode("dd", null, _toDisplayString(taskConfig.value.exclude || '无'), 1)
                                     ]),
                                     _createElementVNode("div", null, [
-                                      _cache[74] || (_cache[74] = _createElementVNode("dt", null, "保种上限", -1)),
+                                      _cache[75] || (_cache[75] = _createElementVNode("dt", null, "保种上限", -1)),
                                       _createElementVNode("dd", null, _toDisplayString(taskConfig.value.disksize ? `${taskConfig.value.disksize} GB` : '不限'), 1)
                                     ]),
                                     _createElementVNode("div", null, [
-                                      _cache[75] || (_cache[75] = _createElementVNode("dt", null, "目标分享率", -1)),
+                                      _cache[76] || (_cache[76] = _createElementVNode("dt", null, "目标分享率", -1)),
                                       _createElementVNode("dd", null, _toDisplayString(taskConfig.value.site_ratio_control ? Number(taskConfig.value.site_ratio_target || 0).toFixed(2) : '关闭'), 1)
                                     ]),
                                     _createElementVNode("div", null, [
-                                      _cache[76] || (_cache[76] = _createElementVNode("dt", null, "归档天数", -1)),
+                                      _cache[77] || (_cache[77] = _createElementVNode("dt", null, "归档天数", -1)),
                                       _createElementVNode("dd", null, _toDisplayString(taskConfig.value.auto_archive_days || '不自动归档'), 1)
                                     ])
                                   ])
@@ -2597,7 +2621,7 @@ return (_ctx, _cache) => {
                                 class: "mteamflow-panel app-surface-static"
                               }, {
                                 default: _withCtx(() => [
-                                  _cache[84] || (_cache[84] = _createElementVNode("header", { class: "mteamflow-panel__head" }, [
+                                  _cache[85] || (_cache[85] = _createElementVNode("header", { class: "mteamflow-panel__head" }, [
                                     _createElementVNode("div", null, [
                                       _createElementVNode("div", { class: "text-subtitle-1 font-weight-medium" }, "任务数据"),
                                       _createElementVNode("div", { class: "text-body-2 text-medium-emphasis" }, "以下操作只影响当前任务")
@@ -2605,15 +2629,15 @@ return (_ctx, _cache) => {
                                   ], -1)),
                                   _createElementVNode("div", _hoisted_49, [
                                     _createElementVNode("div", null, [
-                                      _cache[79] || (_cache[79] = _createElementVNode("strong", null, "清除统计与记录", -1)),
-                                      _cache[80] || (_cache[80] = _createElementVNode("span", null, "有活跃种子时不能清除。清除后不会仅凭标签重新接管种子。", -1)),
+                                      _cache[80] || (_cache[80] = _createElementVNode("strong", null, "清除统计与记录", -1)),
+                                      _cache[81] || (_cache[81] = _createElementVNode("span", null, "有活跃种子时不能清除。清除后不会仅凭标签重新接管种子。", -1)),
                                       _createVNode(_component_VBtn, {
                                         color: "warning",
                                         variant: "tonal",
                                         "prepend-icon": "mdi-eraser",
                                         onClick: _cache[15] || (_cache[15] = $event => (clearDialog.value = true))
                                       }, {
-                                        default: _withCtx(() => [...(_cache[78] || (_cache[78] = [
+                                        default: _withCtx(() => [...(_cache[79] || (_cache[79] = [
                                           _createTextVNode("清除数据", -1)
                                         ]))]),
                                         _: 1
@@ -2621,15 +2645,15 @@ return (_ctx, _cache) => {
                                     ]),
                                     _createVNode(_component_VDivider),
                                     _createElementVNode("div", null, [
-                                      _cache[82] || (_cache[82] = _createElementVNode("strong", null, "删除任务", -1)),
-                                      _cache[83] || (_cache[83] = _createElementVNode("span", null, "存在活跃种子时后端会拒绝删除，避免留下失管任务", -1)),
+                                      _cache[83] || (_cache[83] = _createElementVNode("strong", null, "删除任务", -1)),
+                                      _cache[84] || (_cache[84] = _createElementVNode("span", null, "存在活跃种子时后端会拒绝删除，避免留下失管任务", -1)),
                                       _createVNode(_component_VBtn, {
                                         color: "error",
                                         variant: "tonal",
                                         "prepend-icon": "mdi-delete-outline",
                                         onClick: _cache[16] || (_cache[16] = $event => (deleteDialog.value = true))
                                       }, {
-                                        default: _withCtx(() => [...(_cache[81] || (_cache[81] = [
+                                        default: _withCtx(() => [...(_cache[82] || (_cache[82] = [
                                           _createTextVNode("删除任务", -1)
                                         ]))]),
                                         _: 1
@@ -2681,7 +2705,7 @@ return (_ctx, _cache) => {
                   variant: "text",
                   onClick: _cache[19] || (_cache[19] = $event => (deleteDialog.value = false))
                 }, {
-                  default: _withCtx(() => [...(_cache[85] || (_cache[85] = [
+                  default: _withCtx(() => [...(_cache[86] || (_cache[86] = [
                     _createTextVNode("取消", -1)
                   ]))]),
                   _: 1
@@ -2692,7 +2716,7 @@ return (_ctx, _cache) => {
                   loading: saving.value,
                   onClick: confirmDeleteTask
                 }, {
-                  default: _withCtx(() => [...(_cache[86] || (_cache[86] = [
+                  default: _withCtx(() => [...(_cache[87] || (_cache[87] = [
                     _createTextVNode("删除", -1)
                   ]))]),
                   _: 1
@@ -2715,7 +2739,7 @@ return (_ctx, _cache) => {
         _createVNode(_component_VCard, { title: "清除任务数据" }, {
           default: _withCtx(() => [
             _createVNode(_component_VCardText, null, {
-              default: _withCtx(() => [...(_cache[87] || (_cache[87] = [
+              default: _withCtx(() => [...(_cache[88] || (_cache[88] = [
                 _createTextVNode("将清除当前任务的统计、运行诊断、托管和归档记录，下载器内的种子与文件不会删除。清除后无法凭标签恢复托管记录。", -1)
               ]))]),
               _: 1
@@ -2727,7 +2751,7 @@ return (_ctx, _cache) => {
                   variant: "text",
                   onClick: _cache[21] || (_cache[21] = $event => (clearDialog.value = false))
                 }, {
-                  default: _withCtx(() => [...(_cache[88] || (_cache[88] = [
+                  default: _withCtx(() => [...(_cache[89] || (_cache[89] = [
                     _createTextVNode("取消", -1)
                   ]))]),
                   _: 1
@@ -2738,7 +2762,7 @@ return (_ctx, _cache) => {
                   loading: saving.value,
                   onClick: confirmClearTask
                 }, {
-                  default: _withCtx(() => [...(_cache[89] || (_cache[89] = [
+                  default: _withCtx(() => [...(_cache[90] || (_cache[90] = [
                     _createTextVNode("清除", -1)
                   ]))]),
                   _: 1
@@ -2757,6 +2781,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const MTeamFlowWorkbench = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-bb322727"]]);
+const MTeamFlowWorkbench = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-17ef7cb6"]]);
 
 export { MTeamFlowWorkbench as M };

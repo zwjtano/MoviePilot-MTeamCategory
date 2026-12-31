@@ -354,6 +354,7 @@ def test_50_unmarked_refresh_and_history(runtime):
     assert report["source_count"] == report["prefiltered_count"] == report["filtered_count"] == 50
     assert report["reason_counts"] == {"站点未标注 H&R":50}
     assert report["hr_counts"] == {"unmarked":50}
+    assert report["unmarked_preview"] == {"count": 50, "matched": 50, "reasons": {}}
     assert report["attempted_count"] == report["added_count"] == 0
     rt.dl.add_torrent.assert_not_called()
     old = dict(kind="brush", success=True, source_count=50, candidate_count=0, filtered_count=0,
@@ -452,3 +453,102 @@ def test_mixed_accounting(runtime):
     assert rt.dl.add_torrent.call_count == 1
     assert report["failed_count"] == 1 and report["attempted_count"] == 2
     assert sum(report["reason_counts"].values()) == report["source_count"]-report["added_count"] == 5
+
+
+def test_preview_is_local(runtime, monkeypatch):
+    rt = runtime
+    rt.task.approved = {}
+    rt.task.size = "1-5"
+    rt.task.seeder = "10"
+    rt.task.except_subscribe = True
+    rt.app._MTeamFlow__get_subscribe_titles = lambda: {"blocked"}
+    rt.scope.fetch.return_value = [
+        dict(id=i+1, category=429, size=size*1024**3, name=name,
+             status={"discount":discount, "seeders":seeds})
+        for i,(size,name,discount,seeds) in enumerate([
+            (2,"a","FREE",1), (2,"blocked","NORMAL",1), (8,"c","NORMAL",1),
+            (8,"d","FREE",1), (2,"e","FREE",20), (0,"f","FREE",0)])]
+    url = MagicMock()
+    monkeypatch.setattr(sys.modules["app.modules.indexer.spider.mtorrent"], "MTorrentSpider",
+                        lambda site: Obj(get_download_url=url))
+    report = rt.app._new_run_report("brush")
+    rt.app._run_brush(rt.task, report)
+    assert report["unmarked_preview"] == {"count": 6, "matched": 1, "reasons": {
+        "命中订阅内容":1, "非免费种子":1, "种子大小不在范围内":1, "做种人数超过上限":1, "体积或人数异常":1}}
+    assert report["reason_counts"] == {"站点未标注 H&R":6}
+    assert report["filtered_count"] == 6 and report["candidate_count"] == 0
+    rt.scope.fetch.assert_called_once()
+    url.assert_not_called()
+    rt.dl.add_torrent.assert_not_called()
+
+
+@pytest.mark.parametrize("limit", ["none", "task", "global", "strict"])
+def test_sample_only_when_required(runtime, limit):
+    rt = runtime
+    measure = rt.app._MTeamFlow__get_average_bandwidth = MagicMock(return_value=(5000, 5000))
+    if limit == "task":
+        rt.task.maxupspeed = 1
+    if limit == "global":
+        rt.app._global_maxdlspeed = 1
+    if limit == "strict":
+        rt.task.strict_admission = True
+        measure.return_value = (None, None)
+        rt.app._strict_preconditions = MagicMock(return_value=None)
+    passed, reason = rt.app._MTeamFlow__evaluate_pre_conditions_for_brush()
+    assert measure.call_count == int(limit != "none")
+    assert passed == (limit == "none"), reason
+
+
+def test_manual_and_scheduled_coalescing(runtime):
+    rt = runtime
+    app, tid = rt.app, rt.task.id
+    rt.scope.fetch.return_value = []
+    rt.m.ThreadHelper.return_value.submit.side_effect = lambda func, key: func(key)
+    assert app._submit_task_operation(tid, "brush").success
+    app.check(tid, wait_for_lock=True)
+    app.brush(tid)
+    assert not app._submit_task_operation(tid, "brush").success
+    runs = app._get_task_data(tid, "runs")
+    assert [r["origin"] for r in runs] == ["到期", "手动"]
+    assert rt.scope.fetch.call_count == 1
+    runs[-1]["fetch_at"] -= 56
+    app._save_task_data(tid, "runs", runs)
+    app.brush(tid)
+    assert rt.scope.fetch.call_count == 2
+    assert app._get_task_data(tid, "runs")[0]["origin"] == "定时"
+    assert not app._is_task_busy(tid)
+
+
+@pytest.mark.parametrize("first", ["brush", "check"])
+def test_simultaneous_jobs(runtime, first):
+    from threading import Event
+    from concurrent.futures import ThreadPoolExecutor
+    app, tid = runtime.app, runtime.task.id
+    second = "check" if first == "brush" else "brush"
+    entered, waiting, release = Event(), Event(), Event()
+    def hold(task, report):
+        entered.set()
+        assert release.wait(5)
+    def other():
+        waiting.set()
+        getattr(app, second)(tid)
+    setattr(app, "_run_" + first, hold)
+    setattr(app, "_run_" + second, MagicMock())
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        one = pool.submit(getattr(app, first), tid)
+        assert entered.wait(3)
+        two = pool.submit(other)
+        assert waiting.wait(3)
+        release.set()
+        one.result(5)
+        two.result(5)
+    assert [r["kind"] for r in app._get_task_data(tid, "runs")] == [second, first]
+    assert not app._is_task_busy(tid)
+
+
+def test_failed_write_releases_locks(runtime):
+    app, tid = runtime.app, runtime.task.id
+    app._append_run = MagicMock(side_effect=ValueError("storage"))
+    with pytest.raises(ValueError, match="storage"):
+        app.check(tid)
+    assert not app._is_task_busy(tid) and not app._operation_locks[tid].locked()

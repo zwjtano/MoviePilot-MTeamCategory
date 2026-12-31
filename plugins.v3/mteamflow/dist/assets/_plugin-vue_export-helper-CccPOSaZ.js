@@ -141,7 +141,7 @@ function formatBytes(value) {
 }
 
 /** 将时间值格式化为当前界面使用的月日与时分。 */
-function formatDateTime(value) {
+function formatDateTime(value, seconds = false) {
   if (!value) return '暂无'
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return String(value)
@@ -150,6 +150,7 @@ function formatDateTime(value) {
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
+    ...(seconds ? { second: '2-digit' } : {}),
   }).format(date)
 }
 
