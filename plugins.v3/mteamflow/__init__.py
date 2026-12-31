@@ -230,8 +230,8 @@ class MTeamFlow(_PluginBase):
 
     plugin_name = "馒头刷流工作台"
     plugin_desc = "馒头 429 分区多任务工作台，支持调度、下载器、清理与诊断。"
-    plugin_icon = "mteamflow.png"
-    plugin_version = "1.0.3"
+    plugin_icon = "https://raw.githubusercontent.com/zwjtano/MoviePilot-MTeamCategory/main/icons/mteamflow.png"
+    plugin_version = "1.0.4"
     plugin_author = "zwjtano, jxxghp, InfinityPacer, Seed680"
     author_url = "https://github.com/zwjtano"
     plugin_config_prefix = "mteamflow_"

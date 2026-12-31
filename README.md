@@ -8,7 +8,7 @@ https://github.com/zwjtano/MoviePilot-MTeamCategory
 
 ## 馒头刷流工作台
 
-[安装与使用说明](plugins.v3/mteamflow/README.md) · [下载工作台 1.0.3](https://github.com/zwjtano/MoviePilot-MTeamCategory/releases/tag/MTeamFlow_v1.0.3)
+[安装与使用说明](plugins.v3/mteamflow/README.md) · [下载工作台 1.0.4](https://github.com/zwjtano/MoviePilot-MTeamCategory/releases/tag/MTeamFlow_v1.0.4)
 
 需要自动选种、下载器管理和动态清理时安装「馒头刷流工作台」。仅用于有权下载及分发的资源。插件、任务和自动清理默认关闭。仅使用此工作台创建的独立任务，不迁移或接管其他插件的下载。开启自动清理会连同文件一起删除，请先阅读使用说明。
 
