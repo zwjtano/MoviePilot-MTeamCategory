@@ -1,8 +1,12 @@
-# 馒头刷流工作台 1.0.4
+# 馒头刷流工作台 1.0.5
 
-<img src="https://raw.githubusercontent.com/zwjtano/MoviePilot-MTeamCategory/main/icons/mteamflow.png" width="88" height="88" alt="戴着播放键护目镜、系青色围巾的馒头">
+<img src="https://cdn.jsdelivr.net/gh/zwjtano/MoviePilot-MTeamCategory@f3f494d4869332f4cab7bd4209fa699af3ef3aa0/icons/mteamflow.png" width="88" height="88" alt="戴着播放键护目镜、系青色围巾的馒头">
 
 适用于 MoviePilot V3.3.10 及以上 V3 主机。只处理馒头 429 分区，仅用于你有权下载和分发的资源。免费促销指站点流量计费，和内容授权无关。
+
+## 图标显示
+
+图标使用锁定提交版本的 jsDelivr 地址。若仅显示默认拼图，请查看 MoviePilot 实时日志。需要允许 cdn.jsdelivr.net 作为安全图片域名，并能解析到公网地址。图片加载与任务执行独立，无需开放内网网段。
 
 ## 刷新与诊断
 
@@ -45,6 +49,6 @@
 
 基于 jxxghp、InfinityPacer、Seed680 等贡献者的 [MoviePilot-Plugins / BrushFlow 6.1.12](https://github.com/jxxghp/MoviePilot-Plugins/tree/dbdd4e1bf1ea5e5ddc99d0eb6afbaa45ab40efe5/plugins.v3/brushflow) 修改。zwjtano 于 2026-12-30 改编了分区数据源、任务与标签隔离、下载核验、删除保护、通知和界面。工作台依 [GNU GPL 第 3 版](LICENSE) 分发，发布包包含对应源码和构建配置。
 
-在本目录运行 `npm ci --ignore-scripts` 和 `npm run build` 生成 Vue 联邦入口。在仓库根目录按主 README 安装测试依赖，运行 `python -m pytest -q` 和 `python build.py`。安装资产是 `mteamflow_v1.0.4.zip`，根目录为 `mteamflow/`。
+在本目录运行 `npm ci --ignore-scripts` 和 `npm run build` 生成 Vue 联邦入口。在仓库根目录按主 README 安装测试依赖，运行 `python -m pytest -q` 和 `python build.py`。安装资产是 `mteamflow_v1.0.5.zip`，根目录为 `mteamflow/`。
 
 测试采用合成数据和模拟宿主、站点与下载器。通过离线测试不代表已经通过真实站点、NAS 和 MoviePilot 前端联调。
