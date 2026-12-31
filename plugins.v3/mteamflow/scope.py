@@ -51,6 +51,51 @@ def allowed_rows(task, rows, rss_ids=None):
         yield key, row
 
 
+def assessment(row, status, task):
+    """只读结构化字段及精确标签。未知绝不落成 False，正向考核标记优先。"""
+    labels = []
+    for source in (row, status):
+        for name in ("labelsNew", "labels"):
+            values = source.get(name)
+            if isinstance(values, str):
+                values = [values]
+            if not isinstance(values, list):
+                continue
+            for label in values:
+                if isinstance(label, dict):
+                    label = label.get("name") or label.get("label")
+                if isinstance(label, str) and label.strip() and label.strip() not in labels:
+                    labels.append(label.strip())
+    markers = {re.sub(r"[\s_-]+", "", text.casefold()) for text in labels}
+    positive = {"hr", "h&r", "hnr", "hitandrun", "hit&run", "強制做種", "强制做种"}
+    negative = {"免hr", "免h&r", "免考核", "nohr", "noh&r", "nohitandrun"}
+    has_duty = task.site_hr_active or bool(markers & positive)
+    exempt = bool(markers & negative) or bool(task.non_hr_label and task.non_hr_label in labels)
+    malformed = False
+    for source in (row, status):
+        for key, value in source.items():
+            key = re.sub(r"[_-]", "", str(key).lower())
+            if key not in {"hr", "ishr", "hnr", "ishnr", "hitandrun", "ishitandrun", "hitrun",
+                            "hrrequired", "hitandrunrequired", "hrexempt", "ishrexempt"}:
+                continue
+            flag = str(value).strip().casefold()
+            if flag not in {"0", "1", "true", "false", "yes", "no"}:
+                malformed = True
+                continue
+            required = flag in {"1", "true", "yes"}
+            if key in {"hrexempt", "ishrexempt"}:
+                required = not required
+            has_duty |= required
+            exempt |= not required
+    if has_duty:
+        return True, "required", labels
+    if malformed:
+        return None, "invalid", labels
+    if exempt:
+        return False, "exempt", labels
+    return None, "unmarked", labels
+
+
 def candidates(task, rss, report):
     """只调用宿主的授权站点和下载配方接口，失败时不回退到全站。"""
     from app.modules.indexer.spider.mtorrent import MTorrentSpider
@@ -79,17 +124,15 @@ def candidates(task, rss, report):
         if not created and task.pubtime:
             report["reason_counts"]["缺少发布时间"] += 1
             continue
-        labels = row.get("labelsNew") or []
-        labels = [str(x) for x in labels] if isinstance(labels, list) else []
-        hr_fields = [data[k] for data in (row, status)
-                     for k in ("hitAndRun", "hit_and_run", "hr", "isHR") if k in data]
-        # 无明确豁免的记录按有考核处理。
-        exempt = bool(task.non_hr_label and task.non_hr_label in labels)
-        exempt = (exempt or bool(hr_fields)) and all(str(v).lower() in {"false", "0"} for v in hr_fields)
-        confirmed_hr = any(str(v).lower() in {"true", "1"} for v in hr_fields)
-        if task.hr == "yes" and not exempt:
-            report["reason_counts"]["考核未确认或存在 H&R"] += 1
-            continue
+        duty, state, labels = assessment(row, status, task)
+        counts = report.setdefault("hr_counts", {})
+        counts[state] = counts.get(state, 0) + 1
+        if task.hr == "yes" and duty is not False:
+            if state != "unmarked" or not task.allow_unmarked or task.strict_admission:
+                reason = {"required": "明确存在 H&R 或全站考核", "invalid": "考核字段无法解析",
+                          "unmarked": "站点未标注 H&R"}[state]
+                report["reason_counts"][reason] += 1
+                continue
         try:
             size, seeds, peers = int(row["size"]), int(status.get("seeders", 0)), int(status.get("leechers", 0))
             if size < 1 or min(seeds, peers) < 0:
@@ -102,7 +145,7 @@ def candidates(task, rss, report):
             site_proxy=bool(site.get("proxy")), site_downloader=task.downloader,
             page_url=f"https://kp.m-team.cc/detail/{key}", enclosure=spider.get_download_url(key),
             title=str(row["name"]), description=str(row.get("smallDescr") or ""),
-            size=size, seeders=seeds, peers=peers, labels=labels, hit_and_run=False if exempt else (True if confirmed_hr else None),
+            size=size, seeders=seeds, peers=peers, labels=labels, hit_and_run=duty,
             pubdate=created.strftime("%Y-%m-%d %H:%M:%S") if created else None,
             freedate=expiry.strftime("%Y-%m-%d %H:%M:%S") if expiry else None,
             downloadvolumefactor=0 if promo in ("Free", "2×Free") else 1,
@@ -112,6 +155,8 @@ def candidates(task, rss, report):
     skipped = len(rows) - len(permitted)
     if skipped:
         report["reason_counts"]["首页范围核验未通过（含授权及 RSS）"] += skipped
+    report["prefiltered_count"] = len(rows) - len(result)
+    report["filtered_count"] = report["prefiltered_count"]
     return result
 
 

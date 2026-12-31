@@ -241,13 +241,19 @@ async function saveTask() {
                   <VSwitch v-model="localTask.site_hr_active" label="全站 H&R" color="primary" hide-details inset />
                   <VSwitch v-model="localTask.strict_admission" label="严格准入（仅 qB，禁用自动删除）" color="primary" hide-details inset />
                 </div>
+                <template v-if="localTask.hr === 'yes' && !localTask.strict_admission && !localTask.site_hr_active">
+                  <VSwitch v-model="localTask.allow_unmarked" label="允许未标注考核的种子参与筛选" color="primary" hide-details inset />
+                  <VAlert :type="localTask.allow_unmarked ? 'warning' : 'info'" variant="tonal" density="compact">
+                    未标注不代表免考核。开启后，未标注的种子仍须通过免费、体积等规则，添加后不会自动清理。明确有考核、字段异常的条目仍会跳过。
+                  </VAlert>
+                </template>
                 <template v-if="localTask.strict_admission">
                   <VAlert type="info" variant="tonal" density="compact">
                     仅允许免费种子，必须排除订阅。全站考核需关闭排除 H&amp;R，已有一项即暂停新增。其他任务需排除 H&amp;R 且有明确的免考核标签。
                   </VAlert>
                   <VTextField v-model.number="localTask.min_free_minutes" type="number" min="1" label="最少剩余免费分钟（必填）" />
                 </template>
-                <VTextField v-if="!localTask.site_hr_active" v-model="localTask.non_hr_label" label="站点明确免考核的标签（精确匹配）" hint="排除 H&R 时，没有明确免考核证据的记录会跳过" persistent-hint />
+                <VTextField v-if="!localTask.site_hr_active" v-model="localTask.non_hr_label" label="站点明确免考核的标签（精确匹配）" hint="仅填写站点明确表示免考核的标签。考核标记优先。" persistent-hint />
               </section>
 
               <section class="editor-section">

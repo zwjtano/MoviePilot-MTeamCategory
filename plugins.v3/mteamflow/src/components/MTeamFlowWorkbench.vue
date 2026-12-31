@@ -82,13 +82,21 @@ const maxReasonCount = computed(() => Math.max(1, ...reasonEntries.value.map(ite
 const pipelineStages = computed(() => {
   const run = latestBrushRun.value || {}
   const sourceCount = Number(run.source_count || 0)
-  const candidateCount = Number(run.candidate_count || 0)
-  const addedCount = Number(run.added_count || 0)
+  const pre = Number(run.prefiltered_count || 0)
+  const excluded = Number(run.subscription_excluded || 0)
+  const attempted = Number(run.attempted_count || 0)
+  const added = Number(run.added_count || 0)
+  const rules = Math.max(0, Number(run.filtered_count || 0) - pre - excluded)
+  const failed = Number(run.failed_count || 0)
+  const deferred = Number(run.deferred_count || 0)
+  const result = run.success === false ? '执行失败' : failed ? '添加失败 ' + failed + ' 个'
+    : added ? '下载器已确认' : '未添加'
   return [
     { title: '获取站点种子', detail: taskConfig.value.rss_support ? 'RSS 与 429 交集' : '429 首页', count: sourceCount },
-    { title: '排除订阅内容', detail: `排除 ${Number(run.subscription_excluded || 0)} 个`, count: candidateCount },
-    { title: '选种条件过滤', detail: `过滤 ${Number(run.filtered_count || 0)} 个`, count: addedCount },
-    { title: '添加下载任务', detail: run.success === false ? '执行失败' : '下载器已确认', count: addedCount },
+    { title: '分区与考核预筛', detail: '过滤 ' + pre + ' 个', count: Math.max(0, sourceCount - pre) },
+    { title: '排除订阅内容', detail: '排除 ' + excluded + ' 个', count: Number(run.candidate_count || 0) },
+    { title: '选种条件过滤', detail: '过滤 ' + rules + ' 个 · 暂缓 ' + deferred + ' 个', count: attempted },
+    { title: '添加下载任务', detail: result, count: added },
   ]
 })
 
@@ -306,6 +314,8 @@ async function changeTorrentPage(value) {
 // 根据配置生成当前种子的下一项处理条件摘要。
 function torrentPolicy(item) {
   if (item.deleted) return '已删除'
+  if (item.unknown_duty || item.hit_and_run == null) return '考核未确认 · 禁止自动清理'
+  if (!taskConfig.value.allow_cleanup || taskConfig.value.strict_admission) return '自动清理关闭'
   if (item.hit_and_run && taskConfig.value.hr_seed_time) return `H&R ${taskConfig.value.hr_seed_time} 小时`
   if (taskConfig.value.seed_time) return `${taskConfig.value.seed_time} 小时后检查`
   if (taskConfig.value.seed_ratio) return `分享率 ${taskConfig.value.seed_ratio}`
@@ -316,6 +326,8 @@ function torrentPolicy(item) {
 function torrentStateText(item) {
   const progress = torrentProgress(item)
   if (item.deleted) return '已删除'
+  if (item.unknown_duty || item.hit_and_run == null) return '考核未确认 · 禁止自动清理'
+  if (!taskConfig.value.allow_cleanup || taskConfig.value.strict_admission) return '自动清理关闭'
   return progress >= 100 ? '做种' : `下载 ${progress}%`
 }
 
@@ -624,7 +636,7 @@ defineExpose({ loadStatus, refreshAll, loading, saving })
                   </header>
                   <div class="mteamflow-run-summary">
                     <div><span>站点候选</span><strong>{{ latestBrushRun?.source_count || 0 }}</strong></div>
-                    <div><span>规则过滤</span><strong>{{ latestBrushRun?.filtered_count || 0 }}</strong></div>
+                    <div><span>累计过滤</span><strong>{{ latestBrushRun?.filtered_count || 0 }}</strong></div>
                     <div><span>新增下载</span><strong>{{ latestBrushRun?.added_count || 0 }}</strong></div>
                   </div>
                   <VAlert v-if="latestBrushRun?.error" type="error" variant="tonal" density="compact">
@@ -721,6 +733,12 @@ defineExpose({ loadStatus, refreshAll, loading, saving })
                 </VChip>
               </div>
 
+              <VAlert v-if="latestBrushRun?.legacy_counts" type="info" variant="tonal" density="compact">
+                旧版记录已按阶段补计过滤数。历史记录未区分有考核与未标注，无法追溯具体类型。
+              </VAlert>
+              <VAlert v-else-if="latestBrushRun?.hr_counts?.unmarked" type="info" variant="tonal" density="compact">
+                {{ latestBrushRun.hr_counts.unmarked }} 个条目未标注考核。未标注不代表免考核，相关种子禁止自动清理。
+              </VAlert>
               <div class="mteamflow-diagnostic-grid">
                 <VSheet tag="section" class="mteamflow-panel app-surface-static">
                   <header class="mteamflow-panel__head">
@@ -802,6 +820,7 @@ defineExpose({ loadStatus, refreshAll, loading, saving })
                     <div><dt>做种人数</dt><dd>{{ taskConfig.seeder || '不限' }}</dd></div>
                     <div><dt>发布时间</dt><dd>{{ taskConfig.pubtime ? `${taskConfig.pubtime} 分钟` : '不限' }}</dd></div>
                     <div><dt>排除 H&R</dt><dd>{{ taskConfig.hr === 'yes' ? '是' : '否' }}</dd></div>
+                    <div><dt>未标注考核</dt><dd>{{ taskConfig.site_hr_active ? '全站考核' : taskConfig.strict_admission || (taskConfig.hr === 'yes' && !taskConfig.allow_unmarked) ? '跳过' : '可筛选，禁止自动清理' }}</dd></div>
                     <div><dt>包含规则</dt><dd>{{ taskConfig.include || '无' }}</dd></div>
                     <div><dt>排除规则</dt><dd>{{ taskConfig.exclude || '无' }}</dd></div>
                     <div><dt>保种上限</dt><dd>{{ taskConfig.disksize ? `${taskConfig.disksize} GB` : '不限' }}</dd></div>

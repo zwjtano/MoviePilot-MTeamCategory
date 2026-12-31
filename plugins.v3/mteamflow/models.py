@@ -28,6 +28,7 @@ class BrushTaskPayload(BaseModel):
     enabled: bool = False
     authorization: str = Field("", max_length=64000)
     allow_cleanup: bool = False
+    allow_unmarked: bool = False
 
     @field_validator("authorization")
     @classmethod

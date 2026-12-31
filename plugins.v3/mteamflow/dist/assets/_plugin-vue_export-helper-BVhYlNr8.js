@@ -5,6 +5,7 @@ const taskDefaults = {
   enabled: false,
   authorization: '',
   allow_cleanup: false,
+  allow_unmarked: false,
   notify: true,
   site_id: null,
   downloader: '',

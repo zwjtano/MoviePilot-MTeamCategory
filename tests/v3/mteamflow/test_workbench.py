@@ -198,7 +198,7 @@ def test_rejects_unowned_or_changed_download(runtime, case):
 def test_cleanup_boundaries(runtime):
     rt = runtime
     item = candidate(rt)
-    rt.app._save_task_data(rt.task.id, "torrents", {BTIH: {"page_url": item.page_url, "owner_hash": BTIH, "task_id": rt.task.id}})
+    rt.app._save_task_data(rt.task.id, "torrents", {BTIH: {"page_url": item.page_url, "owner_hash": BTIH, "task_id": rt.task.id, "hit_and_run": False}})
     row = {"hash": BTIH, "tags": rt.task.brush_tag}
     rt.dl.get_torrents.return_value = ([row], False)
     check = lambda: rt.app._confirm_cleanup(rt.task, rt.dl, [BTIH])
@@ -341,3 +341,114 @@ def test_no_takeover_by_label_alone(runtime, tag):
     rt.app._run_check(rt.task, rt.app._new_run_report("check"))
     rt.dl.delete_torrents.assert_not_called()
     assert not rt.app._get_task_data(rt.task.id, "torrents")
+
+
+def test_50_unmarked_refresh_and_history(runtime):
+    rt = runtime
+    rt.task.approved = {}
+    rt.scope.fetch.return_value = [
+        dict(id=i+1, category=429, size=3, name=str(i), status={"discount":"FREE"}) for i in range(50)]
+    report = rt.app._new_run_report("brush")
+    rt.app._run_brush(rt.task, report)
+    assert report["result"] == "no_candidates"
+    assert report["source_count"] == report["prefiltered_count"] == report["filtered_count"] == 50
+    assert report["reason_counts"] == {"站点未标注 H&R":50}
+    assert report["hr_counts"] == {"unmarked":50}
+    assert report["attempted_count"] == report["added_count"] == 0
+    rt.dl.add_torrent.assert_not_called()
+    old = dict(kind="brush", success=True, source_count=50, candidate_count=0, filtered_count=0,
+               reason_counts={"考核未确认或存在 H&R":50}, added_count=0)
+    rt.app._save_task_data(rt.task.id, "runs", [old])
+    view = rt.app._build_task_detail(rt.task.id)
+    assert view["runs"][0]["filtered_count"] == view["summary"]["last_run"]["filtered_count"] == 50
+    assert view["runs"][0]["legacy_counts"]
+    assert rt.app._get_task_data(rt.task.id, "runs")[0] == old
+
+
+@pytest.mark.parametrize("row, status, state", [
+    ({}, {"isHr": "YES"}, "required"),
+    ({"labelsNew": ["免H&R"]}, {"hitAndRun": 1}, "required"),
+    ({"labelsNew": ["免考核", "H&R"]}, {"hr": 0}, "required"),
+    ({"labelsNew": [{"name":"HnR"}]}, {}, "required"),
+    ({"labelsNew": ["非完整免考核标签"]}, {}, "unmarked"),
+    ({"hr": None}, {}, "invalid"),
+    ({"isHnR": "unknown"}, {"hr":False}, "invalid"),
+    ({"labelsNew": [{"name":"免考核"}]}, {}, "exempt"),
+    ({"labels": ["NO H&R"]}, {}, "exempt"),
+    ({"isHitAndRun": "0"}, {}, "exempt"),
+    ({"hr_exempt": True}, {}, "exempt"),
+    ({"hit_and_run": False}, {"isHR": True}, "required"),
+    ({"name":"免考核"}, {}, "unmarked"),
+])
+def test_assessment_fields(runtime, row, status, state):
+    duty, actual, _ = runtime.scope.assessment(row, status, runtime.task)
+    assert actual == state
+    assert duty is {"required":True, "exempt":False}.get(state)
+
+
+def test_allow_unmarked_protects_download(runtime):
+    rt = runtime
+    rt.task.allow_unmarked = rt.task.allow_cleanup = True
+    assert rt.m.BrushTaskConfig(rt.task.to_dict()).allow_unmarked
+    assert not rt.m.BrushTaskPayload(name="x", downloader="qb", site_id=7).allow_unmarked
+    rt.scope.fetch.return_value[0]["status"].pop("hr")
+    report = rt.app._new_run_report("brush")
+    rt.app._run_brush(rt.task, report)
+    assert report["attempted_count"] == report["added_count"] == 1
+    record = rt.app._get_task_data(rt.task.id, "torrents")[BTIH]
+    assert record["unknown_duty"] and record["hit_and_run"] is None
+    rt.dl.get_torrents.return_value = ([dict(hash=BTIH, tags=rt.task.brush_tag)],False)
+    assert not rt.app._confirm_cleanup(rt.task,rt.dl,[BTIH])
+    rt.task.seed_ratio = 0.1
+    assert not rt.app._MTeamFlow__evaluate_conditions_for_delete({"ratio":99,"progress":1},record)[0]
+    rt.dl.delete_torrents.assert_not_called()
+
+
+@pytest.mark.parametrize("block", ["site","positive","invalid","strict","nonfree","large","other"])
+def test_allow_unmarked_still_blocks(runtime, block):
+    rt = runtime
+    rt.task.allow_unmarked = True
+    row = rt.scope.fetch.return_value[0]
+    row["status"].pop("hr")
+    if block == "site":
+        rt.task.site_hr_active = True
+    elif block == "positive":
+        row["labelsNew"] = ["H&R"]
+    elif block == "invalid":
+        row["status"]["hr"] = "?"
+    elif block == "strict":
+        rt.task.strict_admission = True
+        assert not rt.scope.candidates(rt.task, None, {"reason_counts":Counter()})
+        return
+    elif block == "nonfree":
+        row["status"]["discount"] = "NORMAL"
+    elif block == "large":
+        row["size"] = 51*1024**3
+        rt.task.size = "2-50"
+    elif block == "other":
+        row["category"] = "430"
+    report = rt.app._new_run_report("brush")
+    rt.app._run_brush(rt.task, report)
+    assert report["filtered_count"] == 1 and not report["attempted_count"]
+    rt.dl.add_torrent.assert_not_called()
+
+
+def test_mixed_accounting(runtime):
+    rt = runtime
+    rt.task.approved = {}
+    rt.task.except_subscribe = True
+    rt.app._MTeamFlow__get_subscribe_titles = lambda: {"sub"}
+    rt.app._MTeamFlow__filter_torrents_contains_subscribe = lambda rows,titles: [x for x in rows if x.title not in titles]
+    rt.scope.fetch.return_value = [
+        dict(id=i+1, category=429, size=3, name=name, status=status)
+        for i,(name,status) in enumerate([
+            ("absent",{"discount":"FREE"}),("hr",{"discount":"FREE","hr":True}),
+            ("sub",{"discount":"FREE","hr":False}),("normal",{"discount":"NORMAL","hr":False}),
+            ("ok",{"discount":"FREE","hr":False}),("duplicate",{"discount":"FREE","hr":False})])]
+    report = rt.app._new_run_report("brush")
+    rt.app._run_brush(rt.task, report)
+    assert report["prefiltered_count"] == 2 and report["subscription_excluded"] == 1
+    assert report["filtered_count"] == 4 and report["added_count"] == 1
+    assert rt.dl.add_torrent.call_count == 1
+    assert report["failed_count"] == 1 and report["attempted_count"] == 2
+    assert sum(report["reason_counts"].values()) == report["source_count"]-report["added_count"] == 5

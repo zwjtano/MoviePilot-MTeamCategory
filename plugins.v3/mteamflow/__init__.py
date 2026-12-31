@@ -47,7 +47,7 @@ from .scope import candidates, exclusive, manifest, page_id, sites, valid_url
 
 
 TASK_CONFIG_FIELDS = (
-    "enabled", "authorization", "allow_cleanup",
+    "enabled", "authorization", "allow_cleanup", "allow_unmarked",
     "notify",
     "site_id",
     "downloader",
@@ -144,6 +144,7 @@ class BrushTaskConfig:
         self.approved = manifest(self.authorization)
         self.enabled = config.get("enabled") is True and bool(self._clean_text(config.get("save_path")))
         self.allow_cleanup = config.get("allow_cleanup") is True
+        self.allow_unmarked = config.get("allow_unmarked") is True
         self.notify = bool(config.get("notify", True))
         self.site_id = int(config.get("site_id") or 0)
         self.downloader = str(config.get("downloader") or "").strip()
@@ -229,7 +230,7 @@ class MTeamFlow(_PluginBase):
     plugin_name = "馒头刷流工作台"
     plugin_desc = "馒头 429 分区多任务工作台，支持调度、下载器、清理与诊断。"
     plugin_icon = "mteamflow.png"
-    plugin_version = "1.0.1"
+    plugin_version = "1.0.2"
     plugin_author = "zwjtano, jxxghp, InfinityPacer, Seed680"
     author_url = "https://github.com/zwjtano"
     plugin_config_prefix = "mteamflow_"
@@ -1124,6 +1125,21 @@ class MTeamFlow(_PluginBase):
             runtime = self._runtime.setdefault(task_id, {"state": "idle", "operation": None, "last_error": None})
             runtime.update(updates)
 
+    @staticmethod
+    def _display_run(run):
+        """旧记录未累计预筛选。只在读取时换算，保留旧原因及原数据。"""
+        if not run or run.get("kind") != "brush" or "prefiltered_count" in run:
+            return run
+        source = run.get("source_count") or 0
+        candidates_count = run.get("candidate_count") or 0
+        excluded = run.get("subscription_excluded") or 0
+        pre = max(0, source - candidates_count - excluded) if run.get("success") is not False else 0
+        added = run.get("added_count") or 0
+        failed = (run.get("reason_counts") or {}).get("下载器添加失败", 0)
+        filtered = pre + excluded + max(0, (run.get("filtered_count") or 0) - failed)
+        return {**run, "prefiltered_count": pre, "filtered_count": filtered,
+                "attempted_count": added + failed, "failed_count": failed, "legacy_counts": True}
+
     def _append_run(self, task_id: str, report: dict) -> None:
         """保存最近的刷流或检查诊断记录"""
         history = self._get_task_data(task_id, "runs") or []
@@ -1220,7 +1236,7 @@ class MTeamFlow(_PluginBase):
             "operation": runtime.get("operation"),
             "last_error": runtime.get("last_error"),
             "next_run_at": self._next_run_at(task, history) if self.get_state() and task.enabled else None,
-            "last_run": history[0] if history else None,
+            "last_run": self._display_run(history[0]) if history else None,
             "statistic": statistic,
             "seeding_size": self.__calculate_seeding_torrents_size(torrents),
             "site_ratio": site_ratio,
@@ -1340,7 +1356,7 @@ class MTeamFlow(_PluginBase):
         return {
             "task": task.to_dict(),
             "summary": self._task_summary(task_id),
-            "runs": (self._get_task_data(task_id, "runs") or [])[:20],
+            "runs": [self._display_run(row) for row in (self._get_task_data(task_id, "runs") or [])[:20]],
             "torrents": {
                 "items": selected_rows,
                 "total": total,
@@ -1495,12 +1511,15 @@ class MTeamFlow(_PluginBase):
             if report["subscription_excluded"]:
                 report["reason_counts"]["命中订阅内容"] = report["subscription_excluded"]
         report["candidate_count"] = len(torrents)
+        report["filtered_count"] += report["subscription_excluded"]
         torrents.sort(key=lambda item: item.pubdate or "", reverse=True)
         seeding_size = self.__calculate_seeding_torrents_size(torrent_tasks)
-        for torrent in torrents:
+        for index, torrent in enumerate(torrents):
             passed, reason = self.__evaluate_pre_conditions_for_brush(include_network_conditions=False)
             if not passed:
-                report["reason_counts"][reason] += 1
+                remaining = len(torrents) - index
+                report["deferred_count"] += remaining
+                report["reason_counts"][reason] += remaining
                 report["result"] = "precondition_blocked"
                 break
             passed, reason = self.__evaluate_size_condition_for_brush(
@@ -1510,18 +1529,23 @@ class MTeamFlow(_PluginBase):
             )
             if not passed:
                 report["reason_counts"][reason] += 1
+                report["filtered_count"] += 1
                 continue
             passed, reason = self.__evaluate_conditions_for_brush(torrent, all_torrent_tasks)
             if not passed:
                 report["reason_counts"][reason] += 1
+                report["filtered_count"] += 1
                 continue
-            if task.strict_admission:
-                hash_string = self.__download(torrent, torrent_tasks)
-            else:
-                hash_string = self.__download(torrent)
+            report["attempted_count"] += 1
+            hash_string = self.__download(torrent, torrent_tasks)
             if not hash_string:
-                report["reason_counts"]["下载器添加失败"] += 1
+                report["reason_counts"]["未能添加下载"] += 1
+                report["failed_count"] += 1
                 if task.strict_admission:
+                    remaining = len(torrents) - index - 1
+                    if remaining:
+                        report["deferred_count"] += remaining
+                        report["reason_counts"]["严格准入中止后续处理"] += remaining
                     report["result"] = "admission_stopped"
                     break
                 continue
@@ -1531,8 +1555,7 @@ class MTeamFlow(_PluginBase):
                 torrent_task["strict_owned"] = True
             torrent_tasks[hash_string] = torrent_task
             all_torrent_tasks[hash_string] = torrent_task
-            if task.strict_admission:
-                self._save_current_task_data("torrents", torrent_tasks)
+            self._save_current_task_data("torrents", torrent_tasks)
             seeding_size += torrent.size
             global_seeding_size += torrent.size
             report["added_count"] += 1
@@ -1549,7 +1572,6 @@ class MTeamFlow(_PluginBase):
             )
             logger.info(f"刷流任务 [{task.name}] 新增种子：{torrent.title}|{torrent.description}")
             self.__send_add_message(torrent)
-        report["filtered_count"] = max(report["candidate_count"] - report["added_count"], 0)
         if not report.get("result"):
             report["result"] = "completed"
 
@@ -1571,6 +1593,7 @@ class MTeamFlow(_PluginBase):
             "uploadvolumefactor": torrent.uploadvolumefactor,
             "downloadvolumefactor": torrent.downloadvolumefactor,
             "hit_and_run": True if task.site_hr_active else torrent.hit_and_run,
+            "unknown_duty": torrent.hit_and_run is None,
             "site_hr_active": task.site_hr_active,
             "volume_factor": torrent.volume_factor,
             "freedate_diff": torrent.freedate_diff,
@@ -1597,6 +1620,11 @@ class MTeamFlow(_PluginBase):
             "subscription_excluded": 0,
             "candidate_count": 0,
             "filtered_count": 0,
+            "prefiltered_count": 0,
+            "attempted_count": 0,
+            "failed_count": 0,
+            "deferred_count": 0,
+            "hr_counts": {},
             "added_count": 0,
             "deleted_count": 0,
             "active_count": 0,
@@ -1806,6 +1834,8 @@ class MTeamFlow(_PluginBase):
             reason = self._strict_candidate(task, torrent)
             if reason:
                 return False, reason
+        if task.hr == "yes" and torrent.hit_and_run is None and (not task.allow_unmarked or task.strict_admission):
+            return False, "站点未标注 H&R"
         if task.hr == "yes" and (task.site_hr_active or torrent.hit_and_run):
             return False, "存在 H&R"
         if task.include:
@@ -1889,6 +1919,7 @@ class MTeamFlow(_PluginBase):
             _, tags = self._check_snapshot(torrents)
             owned = self._get_task_data(task.id, "torrents") or {}
             return [k for k in keys if k in owned and not owned[k].get("deleted")
+                    and not owned[k].get("unknown_duty") and type(owned[k].get("hit_and_run")) is bool
                     and exclusive(task, k, tags.get(k, set()))
                     and owned[k].get("task_id") == task.id and owned[k].get("owner_hash") == k.lower()
                     and page_id(owned[k].get("page_url"))
@@ -2976,6 +3007,9 @@ class MTeamFlow(_PluginBase):
         if not downloader or not service:
             return None
         expected_hash = actual_hash
+        # 下载器快照可能滞后，同一轮已经提交的哈希不能再发一次。
+        if records and any(key.lower() == expected_hash for key in records):
+            return None
         live, error = downloader.get_torrents()
         if error or live is None or expected_hash in self._load_all_torrent_tasks():
             return None
